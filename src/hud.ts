@@ -1,3 +1,4 @@
+import { Compass } from './compass';
 import { axialDistance, earthGravity } from './physics/rotatingFrame';
 import { body, type Collision, type Touchdown } from './physics/player';
 import { type BallLanding, type World } from './physics/world';
@@ -87,6 +88,8 @@ export class Hud {
   private readonly insetFrame = element('insetFrame');
   private readonly insetLabel = element('insetLabel');
   private readonly crosshair = element('crosshair');
+  private readonly compassFrame = element('compass');
+  private readonly compass = new Compass(element('compassStrip'));
   private shownLoad = earthGravity;
   private messageTime = 0;
 
@@ -109,6 +112,7 @@ export class Hud {
     style.height = `${rect.height}px`;
     this.insetLabel.textContent = outsideIsMain ? 'Inside, turning with you' : 'Outside, not turning';
     this.crosshair.style.display = outsideIsMain ? 'none' : '';
+    this.compassFrame.style.display = outsideIsMain ? 'none' : '';
   }
 
   update(world: World, dt: number, extra: {
@@ -145,6 +149,8 @@ export class Hud {
     this.height.textContent = `${Math.max(0, spec.radius - r - body.centreHeight).toFixed(1)} m`;
 
     this.habitat.textContent = `${Number(spec.radius.toFixed(1))} m, ${((spec.spinRate * 30) / Math.PI).toFixed(1)} rpm`;
+
+    this.compass.update(player);
 
     const { flight } = player;
     this.flightRows.style.display = flight ? '' : 'none';

@@ -17,6 +17,13 @@ version for a web server in `dist`.
 
 The controls are listed on the opening screen; press Esc to see them again.
 
+The compass at the top shows which way you are facing: spinward (SPIN) in red, antispinward (ASP) in
+green, and the two ends of the axis, FORE in white and AFT in light blue. Red is a warning that moving
+spinward makes you heavier, and green that moving antispinward makes you lighter. Fore is the garden end, so
+when you face fore the habitat turns anticlockwise, with spinward on your right. The habitat is not travelling
+anywhere, so fore and aft are only a convention. If you float past the axis, SPIN and ASP change sides, because the floor that was above you is now
+the one below. They change about 10 cm past it, so that they do not flicker when you float at the centre.
+
 ## Things to try
 
 - **Compare sizes** with the buttons on the opening screen (Esc to go back to it). In a 224 m habitat,
@@ -106,6 +113,7 @@ outside, and the exact formula for where a dropped ball lands.
 | `src/physics/` | The simulation. Does not use Three.js or the browser. |
 | `src/physics/glider.ts` | The glider's lift, drag, stall and steering |
 | `src/layout.ts` | Floor zones, furniture, trees, windows and ladder, for any radius, length and spin |
+| `src/compass.ts` | The compass at the top of the screen |
 | `src/settingsPanel.ts` | The radius, length and spin controls |
 | `src/random.ts` | Repeatable random numbers for textures, sky and trees |
 | `src/view/` | Station model, textures, sky, wings, glider, path lines and ball markers |

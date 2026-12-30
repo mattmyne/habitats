@@ -164,9 +164,12 @@ export class Player {
     return addScaled(this.position, this.gliding ? this.forward : this.up, body.eyeAboveCentre);
   }
   get feet(): Vec3 { return addScaled(this.position, this.up, -body.centreHeight); }
+  /** The way the head is turned, before it looks up or down. */
+  get facing(): Vec3 {
+    return this.headYaw === 0 ? this.forward : rotateAbout(this.forward, this.up, this.headYaw);
+  }
   get look(): Vec3 {
-    const level = this.headYaw === 0 ? this.forward : rotateAbout(this.forward, this.up, this.headYaw);
-    return add(scale(level, Math.cos(this.pitch)), scale(this.up, Math.sin(this.pitch)));
+    return add(scale(this.facing, Math.cos(this.pitch)), scale(this.up, Math.sin(this.pitch)));
   }
 
   get flight(): FlightReadings | null {
