@@ -8,6 +8,7 @@ import { ballTypes, earthFlight, fixedContacts, moveBall, resolveContact, type B
 import { body, idleInput, Player } from '../src/physics/player';
 import { emptySurroundings, ladderBars, type Surroundings } from '../src/physics/surroundings';
 import { World } from '../src/physics/world';
+import { describeCollision, describeTouchdown } from '../src/hud';
 import { habitat, startPlace, surroundings } from '../src/layout';
 
 const small = makeHabitat(10, 24);
@@ -216,6 +217,142 @@ describe('player', () => {
       jumper.step({ ...idleInput, forward: -1, jump: i % 60 === 0 }, dt);
     }
     expect(axialDistance(jumper.feet)).toBeLessThan(9.7);
+  });
+});
+
+describe('wings', () => {
+  /** Leave the axis at 0.5 m/s and drift to the floor, opening the wings at a given distance from the axis. */
+  const descend = (openAt: number): Player => {
+    const player = new Player(small, emptySurroundings);
+    player.mode = 'air';
+    player.position = zero;
+    player.velocity = vec(0.5, 0, 0);
+    for (let i = 0; (i < 240 * 60) && (player.mode === 'air'); i++) {
+      const wings = !player.wingsOpen && (player.radius >= openAt);
+      player.step({ ...idleInput, wings }, dt);
+    }
+    expect(player.mode).toBe('ground');
+    return player;
+  };
+
+  it('take off half the sideways speed of a landing from the axis', () => {
+    // Compared with a separate integration of the same descent.
+    const without = descend(Infinity).touchdown!;
+    expect(without.down).toBeCloseTo(0.8, 1);
+    expect(without.sideways).toBeCloseTo(7.9, 1);
+    const winged = descend(0).touchdown!;
+    expect(winged.down).toBeCloseTo(2.5, 1);
+    expect(winged.sideways).toBeCloseTo(4.1, 1);
+  });
+
+  it('work if opened by about 2 m above the floor, but not just before landing', () => {
+    for (const openAt of [0, 5, 7]) expect(descend(openAt).touchdown!.sideways).toBeLessThan(4.5);
+    expect(descend(8.9).touchdown!.sideways).toBeGreaterThan(6);
+  });
+
+  it('fold on landing, and stay folded on the ground', () => {
+    const player = descend(0);
+    expect(player.touchdown!.onWings).toBe(true);
+    expect(player.wingsOpen).toBe(false);
+    for (let i = 0; i < 240; i++) player.step({ ...idleInput, wings: i === 0 }, dt);
+    expect(player.wingsOpen).toBe(false);
+    expect(player.wingOpening).toBe(0);
+  });
+
+  it('fold when the player takes hold of the ladder', () => {
+    const player = new Player(habitat, surroundings);
+    player.mode = 'air';
+    player.position = vec(0, 0, 0.45);
+    player.step({ ...idleInput, wings: true }, dt);
+    expect(player.wingsOpen).toBe(true);
+    player.step({ ...idleInput, grab: true }, dt);
+    expect(player.mode).toBe('ladder');
+    expect(player.wingsOpen).toBe(false);
+  });
+
+  it('one key press toggles them once, however many steps it is split into', () => {
+    const world = new World(habitat, surroundings);
+    world.player.mode = 'air';
+    world.player.position = vec(0, 0, 0.45);
+    world.advance(1 / 60, { ...idleInput, wings: true });
+    expect(world.player.wingsOpen).toBe(true);
+  });
+});
+
+describe('landing and collision messages', () => {
+  const landing = { down: 1.4, sideways: 1, bearing: 0, onWings: false, fromHeight: 8 };
+
+  it('judge a landing by its downward speed, and mention sliding separately', () => {
+    expect(describeTouchdown({ ...landing, sideways: 8.5 }))
+      .toBe('Soft landing, but you are sliding: 1.4 m/s downwards and 8.5 m/s forwards.');
+    expect(describeTouchdown({ ...landing, down: 2.5, sideways: 4.1, onWings: true }))
+      .toBe('Soft landing: 2.5 m/s downwards and 4.1 m/s forwards.');
+    expect(describeTouchdown({ ...landing, down: 6 }))
+      .toBe('Hard landing: 6.0 m/s downwards and 1.0 m/s forwards.');
+  });
+
+  it('give the direction relative to the way the player faces', () => {
+    // Leaving the axis without wings, the player always lands moving antispinward.
+    const land = (facing: Vec3): string => {
+      const player = new Player(small, emptySurroundings);
+      player.mode = 'air';
+      player.position = pointAt(8.9, 0, 0);
+      player.velocity = vec(1, -8, 0);
+      player.forward = facing;
+      while (player.mode === 'air') player.step(idleInput, dt);
+      return describeTouchdown({ ...player.touchdown!, fromHeight: 8 })!;
+    };
+    // At angle 0, spinward is +y and up is -x, so facing along +z puts spinward on the left.
+    expect(land(vec(0, -1, 0))).toMatch(/ forwards\.$/);
+    expect(land(vec(0, 1, 0))).toMatch(/ backwards\.$/);
+    expect(land(vec(0, 0, 1))).toMatch(/ to your right\.$/);
+    expect(land(vec(0, 0, -1))).toMatch(/ to your left\.$/);
+    expect(describeTouchdown({ ...landing, sideways: 0 })).toBe('Soft landing: 1.4 m/s downwards.');
+  });
+
+  it('say nothing about a jump while sprinting', () => {
+    const player = new Player(small, emptySurroundings);
+    const sprint = { ...idleInput, speed: 10, forward: 1 };
+    for (let i = 0; i < 240 * 4; i++) player.step(sprint, dt);
+    player.step({ ...sprint, jump: true }, dt);
+    for (let i = 0; (i < 2400) && (player.mode === 'air'); i++) player.step(sprint, dt);
+    expect(player.touchdown!.sideways).toBeGreaterThan(5.5);
+    expect(describeTouchdown(player.touchdown!)).toBeNull();
+  });
+
+  it('warn when a slide ends in a crate, but not when walking into one', () => {
+    const withCrate: Surroundings = {
+      ...emptySurroundings,
+      furniture: [{ kind: 'crate', angle: -0.5, z: 0, width: 1, height: 1, depth: 1 }],
+    };
+    const slider = new Player(small, withCrate);
+    slider.velocity = vec(0, -7, 0);
+    for (let i = 0; i < 240 * 3; i++) slider.step(idleInput, dt);
+    expect(slider.collision!.what).toBe('crate');
+    expect(slider.collision!.speed).toBeGreaterThan(5);
+    expect(describeCollision(slider.collision!)).toMatch(/^Collision: you hit a crate at \d\.\d m\/s\.$/);
+
+    const walker = new Player(small, withCrate);
+    for (let i = 0; i < 240 * 5; i++) walker.step({ ...idleInput, forward: -1 }, dt);
+    expect(walker.collision!.what).toBe('crate');
+    expect(describeCollision(walker.collision!)).toBeNull();
+  });
+
+  it('count one collision in flight only once', () => {
+    const player = new Player(small, {
+      ...emptySurroundings,
+      furniture: [{ kind: 'crate', angle: 0, z: 0, width: 2, height: 1.5, depth: 1 }],
+    });
+    player.mode = 'air';
+    player.position = pointAt(8.9, 0, 0.9);
+    player.velocity = vec(0, 0, -6);
+    let reports = 0;
+    for (let i = 0; (i < 240) && (player.mode === 'air'); i++) {
+      player.step(idleInput, dt);
+      if (player.collision) reports++;
+      player.collision = null;
+    }
+    expect(reports).toBe(1);
   });
 });
 

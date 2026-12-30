@@ -103,12 +103,13 @@ export const pushOutOfFurniture = (
   footRadius: number,
   stepHeight: number,
   bodyRadius: number,
-): { position: Vec3; hitSpin: boolean; hitAxial: boolean } => {
+): { position: Vec3; hitSpin: boolean; hitAxial: boolean; struck: FurnitureKind | null } => {
   let angle = Math.atan2(position.y, position.x);
   let z = position.z;
   const r = Math.hypot(position.x, position.y);
   let hitSpin = false;
   let hitAxial = false;
+  let struck: FurnitureKind | null = null;
   const footHeight = spec.radius - footRadius;
   for (const item of furniture) {
     if (footHeight >= item.height - stepHeight) continue;
@@ -117,6 +118,7 @@ export const pushOutOfFurniture = (
     const overlapSpin = item.width / 2 + bodyRadius - Math.abs(alongSpin);
     const overlapAxis = item.depth / 2 + bodyRadius - Math.abs(alongAxis);
     if ((overlapSpin <= 0) || (overlapAxis <= 0)) continue;
+    struck = item.kind;
     if (overlapSpin < overlapAxis) {
       angle += (Math.sign(alongSpin) || 1) * (overlapSpin / spec.radius);
       hitSpin = true;
@@ -126,6 +128,6 @@ export const pushOutOfFurniture = (
     }
   }
   return (hitSpin || hitAxial)
-    ? { position: pointAt(r, angle, z), hitSpin, hitAxial }
-    : { position, hitSpin, hitAxial };
+    ? { position: pointAt(r, angle, z), hitSpin, hitAxial, struck }
+    : { position, hitSpin, hitAxial, struck };
 };

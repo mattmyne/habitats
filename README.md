@@ -29,6 +29,12 @@ The controls are listed on the opening screen; press Esc to see them again.
   distance from you, or an arrow towards it if it is out of view and still moving. M hides the markers.
 - **Climb the ladder** and watch the sideways push in the readings. Let go at the axis and you float.
   Throwing a steel ball there pushes you slowly the other way.
+- **Float down on the wings.** At the top of the ladder, look to one side, push off with Space, then
+  press X. (If you push off along the axis instead, you stay on it and never come down.) Without wings
+  you reach the floor at about 8 m/s, nearly all of it sideways, because the floor is moving and you
+  are not. The wings let the air carry you round, which halves that. A sideways landing is soft,
+  because your legs have little downward speed to stop, and you weigh very little until the floor's
+  grip brings you up to its speed. The danger is what you might slide into.
 
 ## How the physics works
 
@@ -38,6 +44,8 @@ Everything is calculated in the frame that turns with the habitat. There is no g
   and converts back (`freeFlight` in `src/physics/rotatingFrame.ts`). This is the exact solution for
   centrifugal plus Coriolis acceleration.
 - **Air** turns with the habitat, so drag depends on speed relative to the habitat.
+- **Wings** raise your drag area from 0.5 to 20 m². That slows your fall, and also brings you up to
+  the floor's speed. They open in 0.8 s and fold when you land or take hold of the ladder.
 - **Rolling** balls are slowed by a resistance proportional to their weight. It is lowest on the hard
   floor, higher on the running track and much higher on grass. The values are estimates. A ball
   rolling along the axis swings back and forth, because the habitat turns the axis it is spinning about.
@@ -55,6 +63,9 @@ outside, and the exact formula for where a dropped ball lands.
 - Balls have no lift from spin (Magnus effect).
 - In flight your body keeps its orientation relative to the habitat, and you turn your feet to the
   floor automatically as you get near it.
+- The wings only add drag. They give no lift, so you cannot glide or steer with them, and they do
+  not touch furniture or walls.
+- Landings and collisions never injure you or knock you over. You only get a message.
 - You always jump at 3 m/s, whatever your weight.
 - You cannot collide with the ladder, only climb it. Furniture does not move.
 - The readings show what you would feel. A screen cannot reproduce weight, or the dizziness that
@@ -66,6 +77,6 @@ outside, and the exact formula for where a dropped ball lands.
 |---|---|
 | `src/physics/` | The simulation. Does not use Three.js or the browser. |
 | `src/layout.ts` | Station size, floor zones, furniture and ladder |
-| `src/view/` | Station model, textures, sky, path lines and ball markers |
+| `src/view/` | Station model, textures, sky, wings, path lines and ball markers |
 | `src/main.ts` | Cameras, controls and the main loop |
 | `tests/` | Physics tests |

@@ -1,5 +1,5 @@
 import { axialDistance, earthGravity } from './physics/rotatingFrame';
-import { body } from './physics/player';
+import { body, type Collision, type Touchdown } from './physics/player';
 import { type BallLanding, type World } from './physics/world';
 
 const element = (id: string): HTMLElement => {
@@ -26,6 +26,44 @@ export const describeLanding = (landing: BallLanding): string | null => {
   return parts.length > 0
     ? `Landed ${parts.join(' and ')} ${Math.abs(axial) < 0.05 ? 'of' : 'from'} ${reference}.`
     : `Landed within 5 cm of ${reference}.`;
+};
+
+/** Downward speed, in m/s, above which a landing would hurt: a fall of about 1.5 m on Earth. */
+const hardLanding = 5.5;
+/** Sideways speed, in m/s, that leaves the player sliding after they land. */
+const slidingLanding = 5;
+/** An ordinary jump stays below this many metres, and is not worth a message. */
+const longFlight = 2;
+/** Collisions slower than this, in m/s, are ignored: it is faster than a walk but slower than a run. */
+const hardCollision = 3;
+
+/** The nearest of the four directions to a bearing in radians to the right of straight ahead. */
+const bodyDirection = (bearing: number): string => {
+  const quarterTurns = Math.round(bearing / (Math.PI / 2));
+  if (quarterTurns === 0) return 'forwards';
+  if (quarterTurns === 1) return 'to your right';
+  if (quarterTurns === -1) return 'to your left';
+  return 'backwards';
+};
+
+/**
+ * What to say about the player landing. Only the downward speed makes a landing hard, because the
+ * legs must stop it at once. Grip takes off the sideways speed more gradually.
+ */
+export const describeTouchdown = (touchdown: Touchdown): string | null => {
+  const { down, sideways, bearing, onWings, fromHeight } = touchdown;
+  const hard = down > hardLanding;
+  if (!hard && !onWings && (fromHeight < longFlight)) return null;
+  const sliding = sideways > slidingLanding;
+  const kind = `${hard ? 'Hard' : 'Soft'} landing${sliding ? `, ${hard ? 'and' : 'but'} you are sliding` : ''}`;
+  const across = sideways < 0.05 ? '' : ` and ${sideways.toFixed(1)} m/s ${bodyDirection(bearing)}`;
+  return `${kind}: ${down.toFixed(1)} m/s downwards${across}.`;
+};
+
+export const describeCollision = ({ what, speed }: Collision): string | null => {
+  if (speed < hardCollision) return null;
+  const named = what === 'person' ? 'someone' : `${what === 'end wall' ? 'an' : 'a'} ${what}`;
+  return `Collision: you hit ${named} at ${speed.toFixed(1)} m/s.`;
 };
 
 export class Hud {
@@ -88,7 +126,7 @@ export class Hud {
       const inG = (radius: number): string => ((spec.spinRate ** 2 * radius) / earthGravity).toFixed(2);
       this.gradient.textContent = `${inG(feet)} / ${inG(Math.abs(r - (body.height - body.centreHeight)))} g`;
     } else {
-      this.gradient.textContent = 'in free fall';
+      this.gradient.textContent = player.wingsOpen ? 'slowed by the air' : 'in free fall';
     }
 
     const spinward = player.spinwardFloorSpeed;
@@ -103,9 +141,12 @@ export class Hud {
     this.sidewaysRow.style.visibility = Math.abs(push) > 0.05 ? 'visible' : 'hidden';
     this.sideways.textContent = `${Math.abs(push / earthGravity).toFixed(2)} g ${direction(push)}`;
 
-    this.prompt.textContent = player.mode === 'ladder'
-      ? 'W / S to climb, E to let go, Space to push off'
-      : player.nearLadder() ? 'E to hold the ladder' : '';
+    const prompts: string[] = [];
+    if (player.mode === 'ladder') prompts.push('W / S to climb, E to let go, Space to push off');
+    else if (player.nearLadder()) prompts.push('E to hold the ladder');
+    // An ordinary jump does not reach 2 m, so this shows only when there is time to use them.
+    if ((player.mode === 'air') && !player.wingsOpen && (spec.radius - feet > 2)) prompts.push('X to open the wings');
+    this.prompt.textContent = prompts.join('  ·  ');
     this.status.textContent = extra.status;
     this.aiming.classList.toggle('shown', extra.aim !== 'none');
     this.throwSpeed.textContent = extra.aim === 'drop' ? 'Drop' : `Throw at ${extra.throwSpeed.toFixed(0)} m/s`;

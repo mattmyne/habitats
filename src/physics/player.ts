@@ -6,7 +6,7 @@ import {
   type HabitatSpec,
 } from './rotatingFrame';
 import { barContact, endWallContact } from './ball';
-import { pushOutOfFurniture, supportRadius, type Surroundings } from './surroundings';
+import { pushOutOfFurniture, supportRadius, type FurnitureKind, type Surroundings } from './surroundings';
 
 export const body = {
   mass: 75,
@@ -24,6 +24,10 @@ export const body = {
   pushOffSpeed: 1.5,
   stepHeight: 0.3,
   airJetAcceleration: 1.5,
+  /** Drag area with the wings fully open, m^2: about 16 m^2 of cupped fabric. */
+  wingDragArea: 20,
+  /** Seconds to open or fold the wings. */
+  wingTime: 0.8,
 } as const;
 
 export interface PlayerInput {
@@ -36,10 +40,12 @@ export interface PlayerInput {
   jump: boolean;
   grab: boolean;
   jet: boolean;
+  /** Open the wings, or fold them if they are open. */
+  wings: boolean;
 }
 
 export const idleInput: PlayerInput = {
-  forward: 0, strafe: 0, speed: 1.5, jump: false, grab: false, jet: false,
+  forward: 0, strafe: 0, speed: 1.5, jump: false, grab: false, jet: false, wings: false,
 };
 
 export type PlayerMode = 'ground' | 'air' | 'ladder';
@@ -50,6 +56,25 @@ export interface FeltLoad {
   readonly vertical: number;
   /** Positive when they feel thrown spinward. */
   readonly spinward: number;
+}
+
+/** How the player came down. The legs must stop `down` at once; the floor's grip takes off `sideways`. */
+export interface Touchdown {
+  /** Speeds relative to the floor just before landing, in m/s. */
+  readonly down: number;
+  readonly sideways: number;
+  /** Direction of the sideways speed: radians to the right of the way the player faces. */
+  readonly bearing: number;
+  readonly onWings: boolean;
+  /** The furthest the feet were above the floor during the flight, in metres. */
+  readonly fromHeight: number;
+}
+
+/** Something solid that the player ran, slid or flew into. */
+export interface Collision {
+  readonly what: FurnitureKind | 'end wall' | 'light tube';
+  /** Speed straight into it, in m/s. */
+  readonly speed: number;
 }
 
 export class Player {
@@ -63,8 +88,17 @@ export class Player {
   /** Head tilt in radians, positive upwards. */
   pitch = 0;
   load: FeltLoad = { vertical: 0, spinward: 0 };
-  /** Speed into the floor at the last landing; the world reads and clears it. */
-  landingSpeed = 0;
+  /** The last landing, and the hardest collision, since they were last read and cleared. */
+  touchdown: Touchdown | null = null;
+  collision: Collision | null = null;
+  /** Whether the wings are open or opening. They open only in the air. */
+  wingsOpen = false;
+  /** 0 when folded, 1 when fully open. */
+  wingOpening = 0;
+  /** The furthest the feet have been above the floor in this flight. */
+  private flightHeight = 0;
+  /** Whether the player was against furniture in the last step, so that one collision counts once. */
+  private againstFurniture = false;
 
   constructor(private readonly spec: HabitatSpec, private readonly surroundings: Surroundings) {
     this.placeOnFloor(0, 0);
@@ -77,6 +111,12 @@ export class Player {
     this.up = scale(outwardAt(angle), -1);
     this.forward = spinwardAt(angle);
     this.pitch = 0;
+    this.wingsOpen = false;
+    this.wingOpening = 0;
+    this.flightHeight = 0;
+    this.againstFurniture = false;
+    this.touchdown = null;
+    this.collision = null;
     this.load = { vertical: supportAcceleration(this.spec.spinRate, this.radius, 0), spinward: 0 };
   }
 
@@ -125,6 +165,9 @@ export class Player {
         this.grabLadder();
       }
     }
+    if (input.wings && (this.mode === 'air')) this.wingsOpen = !this.wingsOpen;
+    const opening = this.wingOpening + ((this.wingsOpen ? 1 : -1) * dt) / body.wingTime;
+    this.wingOpening = Math.min(1, Math.max(0, opening));
     if (this.mode === 'ground') this.walk(input, dt);
     else if (this.mode === 'ladder') this.climb(input, dt);
     else this.fly(input, dt);
@@ -160,10 +203,14 @@ export class Player {
     const pushed = pushOutOfFurniture(
       spec, this.surroundings.furniture, next, feetRadius, body.stepHeight, body.halfWidth,
     );
+    this.noteFurniture(pushed, along, axial);
     if (pushed.hitSpin) along = 0;
     if (pushed.hitAxial) axial = 0;
     next = this.keepBetweenEndWalls(pushed.position);
-    if (next.z !== pushed.position.z) axial = 0;
+    if (next.z !== pushed.position.z) {
+      this.noteCollision('end wall', Math.abs(axial));
+      axial = 0;
+    }
 
     const nextAngle = angleOf(next);
     const support = supportRadius(
@@ -186,22 +233,29 @@ export class Player {
 
   private fly(input: PlayerInput, dt: number): void {
     const { spec } = this;
+    const dragArea = body.dragArea + (body.wingDragArea - body.dragArea) * this.wingOpening;
     const push = (v: Vec3): Vec3 => {
-      const drag = scale(v, (-0.5 * airDensity * body.dragArea * length(v)) / body.mass);
+      // The air turns with the habitat, so this also brings the player up to the floor's speed.
+      const drag = scale(v, (-0.5 * airDensity * dragArea * length(v)) / body.mass);
       return input.jet ? addScaled(drag, this.look, body.airJetAcceleration) : drag;
     };
     // Falling freely, a person feels only the air (and the jet), not the rotation.
-    this.load = { vertical: dot(push(this.velocity), this.up), spinward: 0 };
+    const felt = push(this.velocity);
+    this.load = { vertical: dot(felt, this.up), spinward: -dot(felt, spinwardAt(this.angle)) };
     const kicked = addScaled(this.velocity, push(this.velocity), dt / 2);
     const flown = freeFlight(spec.spinRate, this.position, kicked, dt);
     this.velocity = addScaled(flown.velocity, push(flown.velocity), dt / 2);
 
     const walled = this.keepBetweenEndWalls(flown.position);
-    if (walled.z !== flown.position.z) this.velocity = vec(this.velocity.x, this.velocity.y, 0);
+    if (walled.z !== flown.position.z) {
+      this.noteCollision('end wall', Math.abs(this.velocity.z));
+      this.velocity = vec(this.velocity.x, this.velocity.y, 0);
+    }
     const pushed = pushOutOfFurniture(
       spec, this.surroundings.furniture, walled, axialDistance(walled) + body.centreHeight,
       body.stepHeight, body.halfWidth,
     );
+    this.noteFurniture(pushed, dot(this.velocity, spinwardAt(angleOf(walled))), this.velocity.z);
     // Speed is kept while sliding up the side of furniture, so a jump carries on over its edge.
     this.position = pushed.position;
     for (const bar of this.surroundings.bars) {
@@ -210,13 +264,17 @@ export class Player {
       if (!contact) continue;
       this.position = addScaled(this.position, contact.normal, contact.depth);
       const approach = dot(this.velocity, contact.normal);
-      if (approach < 0) this.velocity = addScaled(this.velocity, contact.normal, -approach);
+      if (approach < 0) {
+        this.noteCollision('light tube', -approach);
+        this.velocity = addScaled(this.velocity, contact.normal, -approach);
+      }
     }
 
     this.turnFeetToFloor(dt);
 
     const r = this.radius;
     const angle = this.angle;
+    this.flightHeight = Math.max(this.flightHeight, spec.radius - r - body.centreHeight);
     const outward = outwardAt(angle);
     const falling = dot(this.velocity, outward);
     const support = supportRadius(
@@ -225,9 +283,14 @@ export class Player {
     if ((r + body.centreHeight >= support) && (falling > 0)) {
       let sliding = addScaled(this.velocity, outward, -falling);
       const slip = length(sliding);
+      const bearing = Math.atan2(dot(sliding, this.right), dot(sliding, this.forward));
       // Grip during the impact takes off some of the sideways speed.
       if (slip > 1e-9) sliding = scale(sliding, Math.max(0, 1 - (body.footFriction * falling) / slip));
-      this.landingSpeed = Math.hypot(falling, slip);
+      this.touchdown = {
+        down: falling, sideways: slip, bearing, onWings: this.wingsOpen, fromHeight: this.flightHeight,
+      };
+      this.flightHeight = 0;
+      this.wingsOpen = false;
       this.position = pointAt(support - body.centreHeight, angle, this.position.z);
       this.velocity = sliding;
       this.setUp(scale(outward, -1));
@@ -283,6 +346,8 @@ export class Player {
     this.up = scale(outward, -1);
     this.forward = vec(0, 0, -1);
     this.pitch = 0;
+    this.wingsOpen = false;
+    this.flightHeight = 0;
     this.mode = 'ladder';
   }
 
@@ -298,6 +363,19 @@ export class Player {
       sideways: dot(this.position, spinwardAt(ladder.angle)),
       axial: this.position.z - ladder.z,
     };
+  }
+
+  private noteCollision(what: Collision['what'], speed: number): void {
+    if (!this.collision || (speed > this.collision.speed)) this.collision = { what, speed };
+  }
+
+  private noteFurniture(
+    pushed: ReturnType<typeof pushOutOfFurniture>, alongSpin: number, alongAxis: number,
+  ): void {
+    if (pushed.struck && !this.againstFurniture) {
+      this.noteCollision(pushed.struck, Math.hypot(pushed.hitSpin ? alongSpin : 0, pushed.hitAxial ? alongAxis : 0));
+    }
+    this.againstFurniture = pushed.struck !== null;
   }
 
   private keepBetweenEndWalls(p: Vec3): Vec3 {

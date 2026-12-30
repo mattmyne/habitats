@@ -5,12 +5,13 @@ import { axialDistance } from './physics/rotatingFrame';
 import { type PlayerInput } from './physics/player';
 import { addScaled, scale, sub, length, add, zero, type Vec3 } from './physics/vec3';
 import { World } from './physics/world';
-import { Hud, describeLanding } from './hud';
+import { Hud, describeCollision, describeLanding, describeTouchdown } from './hud';
 import { Input, type Aim } from './input';
 import { BallMarkers, type MarkedBall, type Rect } from './view/ballMarkers';
 import { PathLine } from './view/pathLine';
 import { buildSky } from './view/sky';
 import { buildStation } from './view/station';
+import { Wings } from './view/wings';
 
 const canvas = document.getElementById('view') as HTMLCanvasElement;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -28,6 +29,8 @@ const sky = buildSky();
 scene.add(sky, new THREE.AmbientLight(0xdfe8f2, 0.85));
 const station = buildStation();
 scene.add(station.group);
+const wings = new Wings();
+station.group.add(wings.object);
 
 const insideCamera = new THREE.PerspectiveCamera(78, 1, 0.05, 8000);
 station.group.add(insideCamera);
@@ -207,6 +210,9 @@ const readControls = (dt: number): PlayerInput => {
     aimTime = 0;
   }
 
+  const wingsPressed = input.take('KeyX');
+  if (wingsPressed && (player.mode !== 'air')) hud.say('The wings open only in the air.');
+
   const faster = input.held.has('ShiftLeft') || input.held.has('ShiftRight');
   return {
     forward: input.axis(['KeyW', 'ArrowUp'], ['KeyS', 'ArrowDown']),
@@ -215,6 +221,7 @@ const readControls = (dt: number): PlayerInput => {
     jump: input.take('Space'),
     grab: input.take('KeyE'),
     jet: input.held.has('KeyF'),
+    wings: wingsPressed,
   };
 };
 
@@ -235,6 +242,23 @@ const showPrediction = (): void => {
 let eyeOffset: Vec3 = zero;
 let lastEye: Vec3 | null = null;
 
+/** Seconds for which a collision message is not replaced by one about landing. */
+const collisionPriority = 3;
+let lastCollision = -Infinity;
+
+const reportImpacts = (): void => {
+  const { player } = world;
+  const landed = player.touchdown && describeTouchdown(player.touchdown);
+  if (landed && (world.time - lastCollision > collisionPriority)) hud.say(landed);
+  const struck = player.collision && describeCollision(player.collision);
+  if (struck) {
+    hud.say(struck);
+    lastCollision = world.time;
+  }
+  player.touchdown = null;
+  player.collision = null;
+};
+
 const placeCameras = (dt: number): void => {
   const { player } = world;
   const eye = player.eye;
@@ -245,13 +269,9 @@ const placeCameras = (dt: number): void => {
     eyeOffset = zero;
   }
   lastEye = eye;
-  if (player.landingSpeed > 0) {
+  if (player.touchdown) {
     // Knees bend on landing.
-    eyeOffset = addScaled(eyeOffset, player.up, -Math.min(0.35, player.landingSpeed * 0.04));
-    if (player.landingSpeed > 5.5) {
-      hud.say(`Hard landing: you hit the floor at ${player.landingSpeed.toFixed(1)} m/s.`);
-    }
-    player.landingSpeed = 0;
+    eyeOffset = addScaled(eyeOffset, player.up, -Math.min(0.35, player.touchdown.down * 0.04));
   }
   eyeOffset = scale(eyeOffset, Math.exp(-dt * 9));
 
@@ -267,6 +287,10 @@ const placeCameras = (dt: number): void => {
   station.playerFigure.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(
     new THREE.Vector3().copy(player.forward), new THREE.Vector3().copy(player.up), new THREE.Vector3().copy(right),
   ));
+
+  wings.object.position.copy(station.playerFigure.position);
+  wings.object.quaternion.copy(station.playerFigure.quaternion);
+  wings.setOpening(player.wingOpening);
 
   outsideCamera.position.set(5, 4, outsideDistance);
   outsideCamera.lookAt(0, 0, 0);
@@ -327,6 +351,7 @@ const frame = (realDt: number): void => {
       if (text) hud.say(text);
     }
     placeCameras(dt);
+    reportImpacts();
   }
   showBalls();
   showPrediction();
@@ -334,6 +359,7 @@ const frame = (realDt: number): void => {
 
   const status = [
     paces[pace].name, ballTypes[ballIndex].name, ...(slow ? ['Slow motion'] : []),
+    ...(world.player.wingsOpen ? ['Wings open'] : []),
   ].join('  ·  ');
   hud.update(world, realDt, { status, aim: aimingFor, throwSpeed: throwSpeed() });
 
