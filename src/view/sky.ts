@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { makeRandom } from './textures';
+import { makeRandom } from '../random';
 
 /** Stars and a planet. They do not turn: it is the habitat that spins. */
 export const buildSky = (): THREE.Group => {

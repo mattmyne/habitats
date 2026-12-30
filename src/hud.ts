@@ -72,6 +72,11 @@ export class Hud {
   private readonly speed = element('speed');
   private readonly height = element('height');
   private readonly habitat = element('habitat');
+  private readonly flightRows = element('flight');
+  private readonly airspeed = element('airspeed');
+  private readonly sinkingLabel = element('sinkingLabel');
+  private readonly sinking = element('sinking');
+  private readonly bank = element('bank');
   private readonly sidewaysRow = element('sidewaysRow');
   private readonly sideways = element('sideways');
   private readonly message = element('message');
@@ -127,7 +132,8 @@ export class Hud {
       const inG = (radius: number): string => ((spec.spinRate ** 2 * radius) / earthGravity).toFixed(2);
       this.gradient.textContent = `${inG(feet)} / ${inG(Math.abs(r - (body.height - body.centreHeight)))} g`;
     } else {
-      this.gradient.textContent = player.wingsOpen ? 'slowed by the air' : 'in free fall';
+      this.gradient.textContent = player.gliding ? 'carried by the glider'
+        : player.wingsOpen ? 'slowed by the air' : 'in free fall';
     }
 
     const spinward = player.spinwardFloorSpeed;
@@ -140,6 +146,16 @@ export class Hud {
 
     this.habitat.textContent = `${Number(spec.radius.toFixed(1))} m, ${((spec.spinRate * 30) / Math.PI).toFixed(1)} rpm`;
 
+    const { flight } = player;
+    this.flightRows.style.display = flight ? '' : 'none';
+    if (flight) {
+      this.airspeed.textContent = `${flight.airspeed.toFixed(1)} m/s`;
+      this.sinkingLabel.textContent = flight.sinking >= 0 ? 'Sinking' : 'Climbing';
+      this.sinking.textContent = `${Math.abs(flight.sinking).toFixed(1)} m/s`;
+      const degrees = Math.round((flight.bank * 180) / Math.PI);
+      this.bank.textContent = degrees === 0 ? 'level' : `${Math.abs(degrees)}° ${degrees > 0 ? 'right' : 'left'}`;
+    }
+
     const push = player.load.spinward;
     this.sidewaysRow.style.visibility = Math.abs(push) > 0.05 ? 'visible' : 'hidden';
     this.sideways.textContent = `${Math.abs(push / earthGravity).toFixed(2)} g ${direction(push)}`;
@@ -148,7 +164,13 @@ export class Hud {
     if (player.mode === 'ladder') prompts.push('W / S to climb, E to let go, Space to push off');
     else if (player.nearLadder()) prompts.push('E to hold the ladder');
     // An ordinary jump does not reach 2 m, so this shows only when there is time to use them.
-    if ((player.mode === 'air') && !player.wingsOpen && (spec.radius - feet > 2)) prompts.push('X to open the wings');
+    const height = spec.radius - r - body.centreHeight;
+    if ((player.mode === 'air') && !player.wingsOpen && !player.gliding && (height > 2)) {
+      prompts.push('X to open the wings', 'H to open the glider');
+    }
+    if (flight?.stalled) prompts.push('Stalling: W to lower the nose');
+    else if (flight && (r < spec.radius * 0.4)) prompts.push('Hold W to dive: there is little weight here to bring you down');
+    else if (flight && (height < 8)) prompts.push('Hold S just above the floor to slow down and land');
     this.prompt.textContent = prompts.join('  ·  ');
     this.status.textContent = extra.status;
     this.aiming.classList.toggle('shown', extra.aim !== 'none');

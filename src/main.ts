@@ -2,13 +2,16 @@ import * as THREE from 'three';
 import { defaultSettings, makeLayout, type HabitatSettings } from './layout';
 import { ballTypes, predictFlight, type Ball } from './physics/ball';
 import { axialDistance } from './physics/rotatingFrame';
-import { type PlayerInput } from './physics/player';
-import { addScaled, scale, sub, length, add, zero, type Vec3 } from './physics/vec3';
+import { body, type PlayerInput } from './physics/player';
+import {
+  add, addScaled, cross, dot, length, normalise, scale, sub, zero, type Vec3,
+} from './physics/vec3';
 import { World } from './physics/world';
 import { Hud, describeCollision, describeLanding, describeTouchdown } from './hud';
 import { Input, type Aim } from './input';
 import { SettingsPanel } from './settingsPanel';
 import { BallMarkers, type MarkedBall, type Rect } from './view/ballMarkers';
+import { GliderModel } from './view/gliderModel';
 import { PathLine } from './view/pathLine';
 import { buildSky } from './view/sky';
 import { buildStation, disposeStation } from './view/station';
@@ -33,6 +36,8 @@ const turning = new THREE.Group();
 scene.add(turning);
 const wings = new Wings();
 turning.add(wings.object);
+const gliderModel = new GliderModel();
+turning.add(gliderModel.object);
 
 const insideCamera = new THREE.PerspectiveCamera(78, 1, 0.1, 20000);
 turning.add(insideCamera);
@@ -222,6 +227,15 @@ const readControls = (dt: number): PlayerInput => {
   const wingsPressed = input.take('KeyX');
   if (wingsPressed && (player.mode !== 'air')) hud.say('The wings open only in the air.');
 
+  const gliderPressed = input.take('KeyH');
+  if (gliderPressed && (player.mode !== 'air')) {
+    hud.say('The glider opens only in the air. Press L to go to the top of the ladder, then Space to push off.');
+  }
+  if (input.take('KeyL')) {
+    player.goToLadderTop();
+    lastEye = null;
+  }
+
   const faster = input.held.has('ShiftLeft') || input.held.has('ShiftRight');
   return {
     forward: input.axis(['KeyW', 'ArrowUp'], ['KeyS', 'ArrowDown']),
@@ -231,6 +245,7 @@ const readControls = (dt: number): PlayerInput => {
     grab: input.take('KeyE'),
     jet: input.held.has('KeyF'),
     wings: wingsPressed,
+    glider: gliderPressed,
   };
 };
 
@@ -285,26 +300,40 @@ const placeCameras = (dt: number): void => {
   eyeOffset = scale(eyeOffset, Math.exp(-dt * 9));
 
   const look = player.look;
-  const right = player.right;
-  const cameraUp = addScaled(scale(player.up, Math.cos(player.pitch)), player.forward, -Math.sin(player.pitch));
+  const cameraUp = normalise(addScaled(player.up, look, -dot(player.up, look)));
   insideCamera.position.copy(add(eye, eyeOffset));
   insideCamera.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(
-    new THREE.Vector3().copy(right), new THREE.Vector3().copy(cameraUp), new THREE.Vector3().copy(scale(look, -1)),
+    new THREE.Vector3().copy(cross(look, cameraUp)), new THREE.Vector3().copy(cameraUp),
+    new THREE.Vector3().copy(scale(look, -1)),
   ));
 
-  station.playerFigure.position.copy(player.feet);
-  station.playerFigure.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(
-    new THREE.Vector3().copy(player.forward), new THREE.Vector3().copy(player.up), new THREE.Vector3().copy(right),
-  ));
-
-  wings.object.position.copy(station.playerFigure.position);
-  wings.object.quaternion.copy(station.playerFigure.quaternion);
+  const facing = (object: THREE.Object3D, forward: Vec3, up: Vec3): void => {
+    object.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(
+      new THREE.Vector3().copy(forward), new THREE.Vector3().copy(up), new THREE.Vector3().copy(cross(forward, up)),
+    ));
+  };
+  wings.object.position.copy(player.feet);
+  facing(wings.object, player.forward, player.up);
   wings.setOpening(player.wingOpening);
+  gliderModel.object.position.copy(player.position);
+  facing(gliderModel.object, player.forward, player.up);
+  gliderModel.setOpening(player.gliderOpening);
+  const { playerFigure } = station;
+  if (player.gliding) {
+    // Lying face down under the glider, head towards its nose.
+    playerFigure.position.copy(addScaled(player.position, player.forward, -body.centreHeight));
+    facing(playerFigure, scale(player.up, -1), player.forward);
+  } else {
+    playerFigure.position.copy(player.feet);
+    facing(playerFigure, player.forward, player.up);
+  }
 
   const { radius } = layout.habitat;
   outsideCamera.near = radius / 10;
-  outsideCamera.position.set(0.5, 0.4, outsideDistance).multiplyScalar(radius);
-  outsideCamera.lookAt(0, 0, 0);
+  // Looks at the middle of the test station if there is nothing beyond it, or else further out.
+  const target = layout.habitat.length / 2 - 12;
+  outsideCamera.position.set(0.5 * radius, 0.4 * radius, target + outsideDistance * radius);
+  outsideCamera.lookAt(0, 0, target);
 };
 
 /** The player's own body is not drawn in the inside view, but still casts a shadow there. */
@@ -370,7 +399,7 @@ const frame = (realDt: number): void => {
 
   const status = [
     paces[pace].name, ballTypes[ballIndex].name, ...(slow ? ['Slow motion'] : []),
-    ...(world.player.wingsOpen ? ['Wings open'] : []),
+    ...(world.player.wingsOpen ? ['Wings open'] : []), ...(world.player.gliding ? ['Gliding'] : []),
   ].join('  ·  ');
   hud.update(world, realDt, { status, aim: aimingFor, throwSpeed: throwSpeed() });
 

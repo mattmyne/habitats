@@ -5,6 +5,7 @@ import {
   airDensity, angleOf, axialDistance, freeFlight, outwardAt, pointAt, spinwardAt, supportAcceleration,
   type HabitatSpec,
 } from './rotatingFrame';
+import { airflowOver, coefficients, glider, gliderAcceleration, steer, type Attitude } from './glider';
 import { barContact, endWallContact } from './ball';
 import { pushOutOfFurniture, supportRadius, type FurnitureKind, type Surroundings } from './surroundings';
 
@@ -42,10 +43,12 @@ export interface PlayerInput {
   jet: boolean;
   /** Open the wings, or fold them if they are open. */
   wings: boolean;
+  /** Open the glider, or fold it if it is open. */
+  glider: boolean;
 }
 
 export const idleInput: PlayerInput = {
-  forward: 0, strafe: 0, speed: 1.5, jump: false, grab: false, jet: false, wings: false,
+  forward: 0, strafe: 0, speed: 1.5, jump: false, grab: false, jet: false, wings: false, glider: false,
 };
 
 export type PlayerMode = 'ground' | 'air' | 'ladder';
@@ -65,6 +68,7 @@ export interface Touchdown {
   readonly sideways: number;
   /** Direction of the sideways speed: radians to the right of the way the player faces. */
   readonly bearing: number;
+  /** Whether the wings or the glider were open. */
   readonly onWings: boolean;
   /** The furthest the feet were above the floor during the flight, in metres. */
   readonly fromHeight: number;
@@ -76,6 +80,26 @@ export interface Collision {
   /** Speed straight into it, in m/s. */
   readonly speed: number;
 }
+
+/** What a glider pilot's instruments show. */
+export interface FlightReadings {
+  readonly airspeed: number;
+  /** Speed towards the floor, m/s. */
+  readonly sinking: number;
+  /** Radians of roll to the right, compared with the floor below. */
+  readonly bank: number;
+  readonly stalled: boolean;
+}
+
+/** The pilot looks slightly below the nose, to see the floor ahead. */
+const pilotPitch = -0.2;
+/** How far, in radians, the pilot can look to each side. */
+const pilotYaw = 2.4;
+/**
+ * Pilots push the bar out as the glider speeds up and pull it in as it slows, which stops it swooping.
+ * This is how much they do so, in radians for each m/s^2.
+ */
+const swoopControl = 0.04;
 
 export class Player {
   mode: PlayerMode = 'ground';
@@ -95,6 +119,16 @@ export class Player {
   wingsOpen = false;
   /** 0 when folded, 1 when fully open. */
   wingOpening = 0;
+  /** Whether the glider is open or opening. `forward` and `up` are then its nose and the top of its wing. */
+  gliding = false;
+  /** 0 when folded, 1 when fully open. */
+  gliderOpening = 0;
+  /** The angle to the air, in radians, at which the pilot is holding the wing. */
+  wingAngle: number = glider.restAngle;
+  /** The bank that the pilot is keeping while not rolling, in radians to the right. */
+  private heldBank = 0;
+  /** How far the pilot is looking to the left of the nose, in radians. */
+  headYaw = 0;
   /** The furthest the feet have been above the floor in this flight. */
   private flightHeight = 0;
   /** Whether the player was against furniture in the last step, so that one collision counts once. */
@@ -113,6 +147,8 @@ export class Player {
     this.pitch = 0;
     this.wingsOpen = false;
     this.wingOpening = 0;
+    this.foldGlider();
+    this.gliderOpening = 0;
     this.flightHeight = 0;
     this.againstFurniture = false;
     this.touchdown = null;
@@ -123,11 +159,28 @@ export class Player {
   get radius(): number { return axialDistance(this.position); }
   get angle(): number { return angleOf(this.position); }
   get right(): Vec3 { return cross(this.forward, this.up); }
-  get eye(): Vec3 { return addScaled(this.position, this.up, body.eyeAboveCentre); }
+  get eye(): Vec3 {
+    // A glider pilot lies face down, head towards the nose.
+    return addScaled(this.position, this.gliding ? this.forward : this.up, body.eyeAboveCentre);
+  }
   get feet(): Vec3 { return addScaled(this.position, this.up, -body.centreHeight); }
   get look(): Vec3 {
-    return add(scale(this.forward, Math.cos(this.pitch)), scale(this.up, Math.sin(this.pitch)));
+    const level = this.headYaw === 0 ? this.forward : rotateAbout(this.forward, this.up, this.headYaw);
+    return add(scale(level, Math.cos(this.pitch)), scale(this.up, Math.sin(this.pitch)));
   }
+
+  get flight(): FlightReadings | null {
+    if (!this.gliding) return null;
+    const inward = scale(outwardAt(this.angle), -1);
+    return {
+      airspeed: length(this.velocity),
+      sinking: -dot(this.velocity, inward),
+      bank: Math.atan2(-dot(inward, this.right), dot(inward, this.up)),
+      stalled: coefficients(airflowOver(this.attitude, this.velocity).angle).stalled > 0.5,
+    };
+  }
+
+  private get attitude(): Attitude { return { nose: this.forward, top: this.up }; }
 
   /** Speed over the floor in the spin direction, measured at the feet. */
   get spinwardFloorSpeed(): number {
@@ -137,7 +190,13 @@ export class Player {
     return this.mode === 'ground' ? (speed * axialDistance(this.feet)) / r : speed;
   }
 
+  /** Turns the player, or for a glider pilot, their head and the angle of the wing. */
   turn(yaw: number, pitch: number): void {
+    if (this.gliding) {
+      this.headYaw = Math.min(pilotYaw, Math.max(-pilotYaw, this.headYaw + yaw));
+      this.holdWingAt(this.wingAngle + pitch * 0.3);
+      return;
+    }
     this.forward = this.tidyForward(rotateAbout(this.forward, this.up, yaw));
     this.pitch = Math.min(1.5, Math.max(-1.5, this.pitch + pitch));
   }
@@ -165,7 +224,16 @@ export class Player {
         this.grabLadder();
       }
     }
-    if (input.wings && (this.mode === 'air')) this.wingsOpen = !this.wingsOpen;
+    if (input.wings && (this.mode === 'air')) {
+      this.foldGlider();
+      this.wingsOpen = !this.wingsOpen;
+    }
+    if (input.glider && (this.mode === 'air')) {
+      if (this.gliding) this.foldGlider();
+      else this.openGlider();
+    }
+    const unfolding = this.gliderOpening + ((this.gliding ? 1 : -1) * dt) / glider.openTime;
+    this.gliderOpening = Math.min(1, Math.max(0, unfolding));
     const opening = this.wingOpening + ((this.wingsOpen ? 1 : -1) * dt) / body.wingTime;
     this.wingOpening = Math.min(1, Math.max(0, opening));
     if (this.mode === 'ground') this.walk(input, dt);
@@ -234,14 +302,23 @@ export class Player {
   private fly(input: PlayerInput, dt: number): void {
     const { spec } = this;
     const dragArea = body.dragArea + (body.wingDragArea - body.dragArea) * this.wingOpening;
+    if (this.gliding) this.steerGlider(input, dt);
     const push = (v: Vec3): Vec3 => {
+      if (this.gliding) {
+        const lifted = gliderAcceleration(this.attitude, v, this.gliderOpening);
+        return input.jet ? addScaled(lifted, this.look, body.airJetAcceleration) : lifted;
+      }
       // The air turns with the habitat, so this also brings the player up to the floor's speed.
       const drag = scale(v, (-0.5 * airDensity * dragArea * length(v)) / body.mass);
       return input.jet ? addScaled(drag, this.look, body.airJetAcceleration) : drag;
     };
     // Falling freely, a person feels only the air (and the jet), not the rotation.
     const felt = push(this.velocity);
-    this.load = { vertical: dot(felt, this.up), spinward: -dot(felt, spinwardAt(this.angle)) };
+    this.load = {
+      vertical: dot(felt, this.up),
+      // A glider leans into its turns, so its pilot is hardly pushed sideways.
+      spinward: this.gliding ? 0 : -dot(felt, spinwardAt(this.angle)),
+    };
     const kicked = addScaled(this.velocity, push(this.velocity), dt / 2);
     const flown = freeFlight(spec.spinRate, this.position, kicked, dt);
     this.velocity = addScaled(flown.velocity, push(flown.velocity), dt / 2);
@@ -270,7 +347,7 @@ export class Player {
       }
     }
 
-    this.turnFeetToFloor(dt);
+    if (!this.gliding) this.turnFeetToFloor(dt);
 
     const r = this.radius;
     const angle = this.angle;
@@ -287,15 +364,72 @@ export class Player {
       // Grip during the impact takes off some of the sideways speed.
       if (slip > 1e-9) sliding = scale(sliding, Math.max(0, 1 - (body.footFriction * falling) / slip));
       this.touchdown = {
-        down: falling, sideways: slip, bearing, onWings: this.wingsOpen, fromHeight: this.flightHeight,
+        down: falling, sideways: slip, bearing, onWings: this.wingsOpen || this.gliding, fromHeight: this.flightHeight,
       };
       this.flightHeight = 0;
       this.wingsOpen = false;
+      this.foldGlider();
       this.position = pointAt(support - body.centreHeight, angle, this.position.z);
       this.velocity = sliding;
       this.setUp(scale(outward, -1));
       this.mode = 'ground';
     }
+  }
+
+  private openGlider(): void {
+    const nose = this.look;
+    this.up = normalise(addScaled(this.up, nose, -dot(this.up, nose)), this.up);
+    this.forward = nose;
+    this.pitch = 0;
+    this.wingAngle = glider.restAngle;
+    this.heldBank = 0;
+    this.wingsOpen = false;
+    this.gliding = true;
+  }
+
+  private foldGlider(): void {
+    if (this.gliding) this.forward = this.tidyForward(rotateAbout(this.forward, this.up, this.headYaw));
+    this.headYaw = 0;
+    this.gliding = false;
+  }
+
+  private holdWingAt(angle: number): void {
+    this.wingAngle = Math.min(glider.maxAngle, Math.max(glider.minAngle, angle));
+  }
+
+  private steerGlider(input: PlayerInput, dt: number): void {
+    // Forward lowers the nose, as pulling in the bar of a hang glider does.
+    // Hands off, it goes back to the angle that gives the longest glide.
+    const easing = (glider.restAngle - this.wingAngle) * 0.7;
+    this.holdWingAt(this.wingAngle + (easing - input.forward * 0.4) * dt);
+    const { position, velocity, spec } = this;
+    const outward = spec.spinRate * spec.spinRate;
+    const air = gliderAcceleration(this.attitude, velocity, this.gliderOpening);
+    const total = vec(air.x + outward * position.x, air.y + outward * position.y, air.z);
+    const speedingUp = dot(total, normalise(velocity));
+    const wanted = Math.min(glider.maxAngle, Math.max(glider.minAngle, this.wingAngle + swoopControl * speedingUp));
+    const { nose, top } = steer(this.attitude, velocity, wanted, this.rollControl(input.strafe), dt);
+    this.forward = nose;
+    this.up = top;
+    this.headYaw *= Math.exp(-0.8 * dt);
+    this.pitch += (pilotPitch - this.pitch) * (1 - Math.exp(-2 * dt));
+  }
+
+  /**
+   * A or D rolls the glider. Otherwise the pilot keeps the bank it has, or levels it if it is small
+   * or upside down. There is nothing to level with near the axis, where there is almost no weight.
+   */
+  private rollControl(wanted: number): number {
+    const bank = this.flight!.bank;
+    if (wanted !== 0) {
+      this.heldBank = bank;
+      return wanted;
+    }
+    if ((Math.abs(this.heldBank) < 0.12) || (Math.abs(bank) > 2)) this.heldBank = 0;
+    const weight = this.spec.spinRate * this.spec.spinRate * this.radius;
+    const steepness = dot(this.forward, outwardAt(this.angle));
+    const authority = Math.min(1, weight / 2) * (1 - steepness * steepness);
+    return Math.min(1, Math.max(-1, 2 * (this.heldBank - bank))) * authority;
   }
 
   /**
@@ -337,6 +471,19 @@ export class Player {
     }
   }
 
+  /**
+   * Moves the player straight to the top of the ladder. They face antispinward, so that if they push
+   * off they drift down, and an open glider levels out the right way up.
+   */
+  goToLadderTop(): void {
+    const { ladder } = this.surroundings;
+    if (!ladder) return;
+    this.position = vec(0, 0, ladder.z + ladder.standOff);
+    this.grabLadder();
+    this.forward = scale(spinwardAt(ladder.angle), -1);
+    this.load = { vertical: 0, spinward: 0 };
+  }
+
   private grabLadder(): void {
     const ladder = this.surroundings.ladder!;
     const outward = outwardAt(ladder.angle);
@@ -347,6 +494,7 @@ export class Player {
     this.forward = vec(0, 0, -1);
     this.pitch = 0;
     this.wingsOpen = false;
+    this.foldGlider();
     this.flightHeight = 0;
     this.mode = 'ladder';
   }

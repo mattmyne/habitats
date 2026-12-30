@@ -42,7 +42,7 @@ export class World {
     const steps = Math.max(1, Math.ceil(dt * stepRate - 1e-6));
     for (let i = 0; i < steps; i++) {
       // A key press acts once, not once per step.
-      this.step(dt / steps, i === 0 ? input : { ...input, jump: false, grab: false, wings: false });
+      this.step(dt / steps, i === 0 ? input : { ...input, jump: false, grab: false, wings: false, glider: false });
     }
   }
 

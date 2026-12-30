@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { zones, type Layout } from '../layout';
+import { type Layout } from '../layout';
+import { makeRandom } from '../random';
 import { type Bar, type Furniture } from '../physics/surroundings';
 import { curvedPatch } from './curvedPatch';
 import {
-  crateTexture, grassTexture, letteringTexture, makeRandom, plateTexture, rubberTexture,
+  crateTexture, grassTexture, letteringTexture, plateTexture, rubberTexture,
 } from './textures';
 
 const fullCircle = Math.PI * 2;
@@ -60,7 +61,7 @@ const barGeometry = (bar: Bar): THREE.BufferGeometry => {
   return geometry;
 };
 
-const buildFloor = (group: THREE.Group, { habitat, floorWindows }: Layout): void => {
+const buildFloor = (group: THREE.Group, { habitat, zones, floorWindows }: Layout): void => {
   const { radius } = habitat;
   const halfLength = habitat.length / 2;
   /** Texture repeats that keep the pattern the same size on the floor. */
@@ -86,7 +87,8 @@ const buildFloor = (group: THREE.Group, { habitat, floorWindows }: Layout): void
       return curvedPatch(r, angle + angularWidth / 2, next - angularWidth / 2, from, to, { texture, facing });
     });
 
-  group.add(mesh([ring(radius, zones.garden.from, zones.garden.to, repeats(20))], grass));
+  const lawns = zones.meadow ? [zones.garden, zones.meadow] : [zones.garden];
+  group.add(mesh(lawns.map((lawn) => ring(radius, lawn.from, lawn.to, repeats(20))), grass));
   group.add(mesh([
     ring(radius, zones.deck.from, from, repeats(31)), ...windowBand(radius, repeats(31)),
     ring(radius, to, zones.deck.to, repeats(31)),
@@ -95,7 +97,7 @@ const buildFloor = (group: THREE.Group, { habitat, floorWindows }: Layout): void
   group.add(mesh([ring(radius, zones.store.from, zones.store.to, repeats(31))], store));
 
   const edge = 0.06;
-  const trims = [zones.garden.to, zones.track.from, zones.track.to]
+  const trims = [zones.garden.to, zones.track.from, zones.track.to, ...(zones.meadow ? [zones.meadow.from] : [])]
     .map((z) => ring(radius - 0.004, z - edge, z + edge, 1));
   const panes: THREE.BufferGeometry[] = [];
   for (const angle of angles) {
@@ -169,7 +171,9 @@ const buildFloor = (group: THREE.Group, { habitat, floorWindows }: Layout): void
   const skin = [
     ring(outer, -halfLength, from, 1, 'outside'), ...windowBand(outer, 1, 'outside'), ring(outer, to, halfLength, 1, 'outside'),
   ];
-  for (let z = -halfLength; z <= halfLength + 0.01; z += 3) {
+  const ribs = Math.min(20, Math.round(habitat.length / 3));
+  for (let i = 0; i <= ribs; i++) {
+    const z = habitat.length * (i / ribs - 0.5);
     const rib = new THREE.TorusGeometry(outer, 0.14, 8, 256);
     rib.translate(0, 0, z);
     skin.push(rib);
@@ -266,6 +270,36 @@ const buildPlants = (planter: Furniture, seed: number): THREE.Group => {
   return group;
 };
 
+/** All the trees together, because there can be hundreds of them. */
+const buildTrees = (group: THREE.Group, { habitat, surroundings }: Layout): void => {
+  const trees = surroundings.furniture.filter(({ kind }) => kind === 'tree');
+  if (trees.length === 0) return;
+  // Shapes for a tree with a trunk 1 m high.
+  const trunk = new THREE.CylinderGeometry(0.05, 0.085, 1.2, 7).translate(0, 0.6, 0);
+  const crown = mergeGeometries([[0.62, 0, 1.45, 0], [0.45, 0.42, 1.25, 0.2], [0.42, -0.3, 1.3, -0.35]]
+    .map(([size, x, y, z]) => new THREE.IcosahedronGeometry(size, 1).translate(x, y, z)));
+  const trunks = new THREE.InstancedMesh(trunk, new THREE.MeshStandardMaterial({ color: 0x6b4f35, roughness: 0.9 }), trees.length);
+  const crowns = new THREE.InstancedMesh(
+    crown, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true }), trees.length,
+  );
+  const holder = new THREE.Object3D();
+  const greens = [0x3f7a35, 0x5b9440, 0x2f6438, 0x6a8f3a].map((green) => new THREE.Color(green));
+  trees.forEach((tree, i) => {
+    standOnFloor(holder, habitat.radius, tree.angle, tree.z);
+    holder.rotateY(i * 2.4);
+    holder.scale.setScalar(tree.height);
+    holder.updateMatrix();
+    trunks.setMatrixAt(i, holder.matrix);
+    crowns.setMatrixAt(i, holder.matrix);
+    crowns.setColorAt(i, greens[i % greens.length]);
+  });
+  for (const part of [trunks, crowns]) {
+    part.castShadow = true;
+    part.receiveShadow = true;
+    group.add(part);
+  }
+};
+
 const buildFurniture = (group: THREE.Group, { habitat, surroundings }: Layout): void => {
   const crateMaterial = new THREE.MeshStandardMaterial({ map: shared('crate', crateTexture), roughness: 0.75 });
   const white = new THREE.MeshStandardMaterial({ color: 0xe6e3da, roughness: 0.6 });
@@ -274,6 +308,7 @@ const buildFurniture = (group: THREE.Group, { habitat, surroundings }: Layout): 
   const suits = [0x2e5f8a, 0x7c3f58, 0x40685a];
   let people = 0;
   surroundings.furniture.forEach((item, i) => {
+    if (item.kind === 'tree') return;
     const holder = new THREE.Group();
     const { width, height, depth } = item;
     const box = (w: number, h: number, d: number, x: number, y: number, z: number) =>
@@ -310,6 +345,17 @@ export interface Station {
 }
 
 /**
+ * Positions along the axis of the lights on one side of the middle. The first is just inside the end
+ * of the tube. Long habitats have more, so that the ends are not dark.
+ */
+const lightPlaces = ({ habitat, lightTube }: Layout): number[] => {
+  const places = [lightTube.innerEnd + 1];
+  const spacing = Math.max(20, habitat.radius);
+  for (let z = places[0] + spacing; z < habitat.length / 2 - spacing / 4; z += spacing) places.push(z);
+  return places;
+};
+
+/**
  * How the light of the tubes fades with distance d, as intensity / d^decay. At 10 m radius it is the
  * usual inverse square. In larger habitats it fades more slowly. That keeps the floor equally bright
  * and stops everything near the axis being far too bright, as real tubes along the axis would.
@@ -320,11 +366,12 @@ const lightFor = (radius: number): { intensity: number; decay: number } => {
 };
 
 export const buildStation = (layout: Layout): Station => {
-  const { surroundings, ladderBarCount, lightTube } = layout;
+  const { surroundings, ladderBarCount } = layout;
   const { radius } = layout.habitat;
   const group = new THREE.Group();
   buildFloor(group, layout);
   buildFurniture(group, layout);
+  buildTrees(group, layout);
   const nearEndWall = buildEndWall(1, layout);
   group.add(nearEndWall, buildEndWall(-1, layout));
 
@@ -339,10 +386,19 @@ export const buildStation = (layout: Layout): Station => {
     new THREE.MeshBasicMaterial({ color: 0xfffaf0 }),
   );
   group.add(glow);
-  for (const side of [1, -1]) {
-    const { intensity, decay } = lightFor(radius);
-    const light = new THREE.PointLight(0xfff1dc, intensity, 0, decay);
-    light.position.set(0, 0, side * (lightTube.innerEnd + 1));
+  const { intensity, decay } = lightFor(radius);
+  const places = lightPlaces(layout);
+  /** Brightness of the floor at the middle of the habitat, from lights at these positions. */
+  const floorLight = (from: number[]): number =>
+    from.reduce((sum, z) => sum + radius / Math.hypot(radius, z) ** (1 + decay), 0);
+  // More lights share the same total, so that every length is equally bright in the middle.
+  const each = intensity * (floorLight([5]) / floorLight(places));
+  for (const z of places.flatMap((place) => [place, -place])) {
+    const light = new THREE.PointLight(0xfff1dc, each, 0, decay);
+    light.position.set(0, 0, z);
+    group.add(light);
+    // Shadows are costly, so only the two lights nearest the middle cast them.
+    if (Math.abs(z) > places[0]) continue;
     light.castShadow = true;
     light.shadow.mapSize.set(2048, 2048);
     // Scaled so that shadows are equally accurate, for their distance, in every size of habitat.
@@ -352,7 +408,6 @@ export const buildStation = (layout: Layout): Station => {
     light.shadow.bias = -0.002 / size;
     light.shadow.normalBias = 0.02 * size;
     light.shadow.radius = 3;
-    group.add(light);
   }
   const playerFigure = buildPerson(0xe07b2c);
   group.add(playerFigure);
@@ -365,6 +420,7 @@ export const disposeStation = ({ group }: Station): void => {
     if (object instanceof THREE.PointLight) object.dispose();
     if (!(object instanceof THREE.Mesh)) return;
     object.geometry.dispose();
+    if (object instanceof THREE.InstancedMesh) object.dispose();
     (object.material as THREE.Material).dispose();
   });
 };

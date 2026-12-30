@@ -2,7 +2,7 @@
 import { angleDifference, type Vec3 } from './vec3';
 import { pointAt, type HabitatSpec } from './rotatingFrame';
 
-export type FurnitureKind = 'crate' | 'bench' | 'table' | 'planter' | 'person';
+export type FurnitureKind = 'crate' | 'bench' | 'table' | 'planter' | 'person' | 'tree';
 
 /** A box standing on the floor. Its sides line up with the spinward, up and axial directions. */
 export interface Furniture {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { floorGravityFor, makeLayout, maxFloorGravity, radiusLimits, rpmFor } from '../src/layout';
-import { describeComfort, withRadius, withRpm } from '../src/settingsPanel';
+import { floorGravityFor, lengthLimits, makeLayout, maxFloorGravity, radiusLimits, rpmFor } from '../src/layout';
+import { describeComfort, withLength, withRadius, withRpm } from '../src/settingsPanel';
 import { ballTypes, fixedContacts } from '../src/physics/ball';
 import { body, idleInput } from '../src/physics/player';
 import { axialDistance, dropDeflection, earthGravity } from '../src/physics/rotatingFrame';
@@ -10,8 +10,8 @@ import { World } from '../src/physics/world';
 const [tennis, , steel] = ballTypes;
 const sizes = [10, 13, 19, 20, 25, 56, 224, 250];
 
-const stand = (radius: number, floorGravity = 1): World => {
-  const layout = makeLayout({ radius, floorGravity });
+const stand = (radius: number, floorGravity = 1, length = 24): World => {
+  const layout = makeLayout({ radius, floorGravity, length });
   const world = new World(layout.habitat, layout.surroundings);
   world.player.placeOnFloor(layout.startPlace.angle, layout.startPlace.z);
   return world;
@@ -27,13 +27,16 @@ describe('radius and spin settings', () => {
   });
 
   it('keep the weight when the radius changes, and stay within their limits', () => {
-    const start = { radius: 10, floorGravity: 0.38 };
-    expect(withRadius(start, 100)).toEqual({ radius: 100, floorGravity: 0.38 });
+    const start = { radius: 10, floorGravity: 0.38, length: 24 };
+    expect(withRadius(start, 100)).toEqual({ radius: 100, floorGravity: 0.38, length: 24 });
     expect(withRadius(start, 1).radius).toBe(radiusLimits.min);
     expect(withRadius(start, 9999).radius).toBe(radiusLimits.max);
     expect(rpmFor(withRpm(start, 4))).toBeCloseTo(4, 9);
     expect(withRpm(start, 500).floorGravity).toBe(maxFloorGravity);
     expect(withRpm(start, -3).floorGravity).toBe(0);
+    expect(withLength(start, 100)).toEqual({ ...start, length: 100 });
+    expect(withLength(start, 1).length).toBe(lengthLimits.min);
+    expect(withLength(start, 9999).length).toBe(lengthLimits.max);
   });
 
   it('describe 1 g at 224 m as comfortable and at 10 m as sickening', () => {
@@ -46,8 +49,8 @@ describe('radius and spin settings', () => {
 });
 
 describe('layout at every size', () => {
-  it.each(sizes)('has no overlapping furniture at %d m', (radius) => {
-    const { furniture } = makeLayout({ radius, floorGravity: 1 }).surroundings;
+  it.each(sizes.flatMap((radius) => [[radius, 24], [radius, 300]]))('has no overlapping furniture at %d m radius, %d m long', (radius, length) => {
+    const { furniture } = makeLayout({ radius, floorGravity: 1, length }).surroundings;
     for (let i = 0; i < furniture.length; i++) {
       for (let j = i + 1; j < furniture.length; j++) {
         const [a, b] = [furniture[i], furniture[j]];
@@ -58,9 +61,26 @@ describe('layout at every size', () => {
     }
   });
 
+  it('fills any length with floor, and plants trees only on the grass', () => {
+    for (const length of [24, 40, 100, 300]) {
+      const { zones, surroundings, habitat } = makeLayout({ radius: 56, floorGravity: 1, length });
+      const { garden, deck, track, store, meadow } = zones;
+      const bands = meadow ? [garden, deck, track, store, meadow] : [garden, deck, track, store];
+      expect(bands[0].from).toBe(-length / 2);
+      expect(bands[bands.length - 1].to).toBe(length / 2);
+      for (let i = 1; i < bands.length; i++) expect(bands[i].from).toBe(bands[i - 1].to);
+      const trees = surroundings.furniture.filter(({ kind }) => kind === 'tree');
+      expect(trees.length > 0).toBe(length > 31);
+      for (const { z } of trees) {
+        expect(Math.abs(z)).toBeGreaterThan(12);
+        expect(Math.abs(z)).toBeLessThan(habitat.length / 2);
+      }
+    }
+  });
+
   it('keeps windows clear of each other', () => {
     for (const radius of sizes) {
-      const { angles, angularWidth } = makeLayout({ radius, floorGravity: 1 }).floorWindows;
+      const { angles, angularWidth } = makeLayout({ radius, floorGravity: 1, length: 24 }).floorWindows;
       expect((2 * Math.PI) / angles.length).toBeGreaterThan(2 * angularWidth);
     }
   });

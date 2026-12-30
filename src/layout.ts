@@ -1,5 +1,6 @@
 /** What the station contains and where, for any radius. The parts keep their real size as it grows. */
 import { earthGravity, makeHabitat, type HabitatSpec } from './physics/rotatingFrame';
+import { makeRandom } from './random';
 import { ladderBars, type Bar, type Furniture, type Ladder, type Surroundings } from './physics/surroundings';
 
 export interface HabitatSettings {
@@ -7,29 +8,42 @@ export interface HabitatSettings {
   readonly radius: number;
   /** Weight at the floor, as a fraction of Earth's. The spin rate follows from this and the radius. */
   readonly floorGravity: number;
+  /** End wall to end wall, in metres. */
+  readonly length: number;
 }
 
-export const defaultSettings: HabitatSettings = { radius: 10, floorGravity: 1 };
+export const defaultSettings: HabitatSettings = { radius: 10, floorGravity: 1, length: 24 };
 /** Below 10 m the furniture would no longer fit round the floor. */
 export const radiusLimits = { min: 10, max: 250 } as const;
 export const maxFloorGravity = 1.5;
+/** The shortest is just long enough for the test station itself. */
+export const lengthLimits = { min: 24, max: 300 } as const;
 
-export const rpmFor = ({ radius, floorGravity }: HabitatSettings): number =>
+export const rpmFor = ({ radius, floorGravity }: Omit<HabitatSettings, 'length'>): number =>
   (Math.sqrt((floorGravity * earthGravity) / radius) * 60) / (2 * Math.PI);
 
 export const floorGravityFor = (radius: number, rpm: number): number =>
   (((rpm * 2 * Math.PI) / 60) ** 2 * radius) / earthGravity;
 
-/** End wall to end wall, in metres. */
-const stationLength = 24;
+/** A band of floor, between two positions along the axis in metres. */
+export interface Zone { readonly from: number; readonly to: number }
 
-/** Floor zones, as positions along the axis in metres. */
-export const zones = {
-  garden: { from: -12, to: -7 },
+export interface Zones {
+  readonly garden: Zone;
+  readonly deck: Zone;
+  readonly track: Zone;
+  readonly store: Zone;
+  /** Grass beyond the store, in habitats longer than the test station. */
+  readonly meadow: Zone | null;
+}
+
+const makeZones = (length: number): Zones => ({
+  garden: { from: -length / 2, to: -7 },
   deck: { from: -7, to: 2.4 },
   track: { from: 2.4, to: 6.4 },
   store: { from: 6.4, to: 12 },
-} as const;
+  meadow: length > 24 ? { from: 12, to: length / 2 } : null,
+});
 
 export interface FloorWindows {
   /** Positions along the axis. */
@@ -42,6 +56,7 @@ export interface FloorWindows {
 
 export interface Layout {
   readonly habitat: HabitatSpec;
+  readonly zones: Zones;
   readonly surroundings: Surroundings;
   readonly ladderBarCount: number;
   readonly floorWindows: FloorWindows;
@@ -51,8 +66,30 @@ export interface Layout {
   readonly startPlace: { readonly angle: number; readonly z: number };
 }
 
-export const makeLayout = ({ radius, floorGravity }: HabitatSettings): Layout => {
-  const habitat = makeHabitat(radius, stationLength, floorGravity * earthGravity);
+/**
+ * Trees scattered over the grass at both ends of a long habitat. They also make it easier to judge
+ * height and speed from the air. Only the trunks are solid.
+ */
+const plantTrees = (radius: number, length: number): Furniture[] => {
+  /** The grass at each end, clear of the test station and the end wall. */
+  const depth = length / 2 - 15.5;
+  if (depth <= 0) return [];
+  const random = makeRandom(5);
+  const trees: Furniture[] = [];
+  const wanted = Math.min(240, Math.round((2 * depth * 2 * Math.PI * radius) / 400));
+  while (trees.length < wanted) {
+    const side = trees.length % 2 === 0 ? 1 : -1;
+    const height = 1.6 + random();
+    trees.push({
+      kind: 'tree', angle: random() * 2 * Math.PI, z: side * (13.5 + random() * depth), width: 0.3, height, depth: 0.3,
+    });
+  }
+  return trees;
+};
+
+export const makeLayout = ({ radius, floorGravity, length }: HabitatSettings): Layout => {
+  const habitat = makeHabitat(radius, length, floorGravity * earthGravity);
+  const zones = makeZones(length);
   /** The arrangement was worked out in angles for a 10 m radius; this keeps the same distances. */
   const angleAt10m = (angle: number): number => (angle * 10) / radius;
   /** So many evenly spaced items for each 10 m of radius. */
@@ -93,9 +130,12 @@ export const makeLayout = ({ radius, floorGravity }: HabitatSettings): Layout =>
     }
   }
 
+  furniture.push(...plantTrees(radius, length));
+
   const ladder: Ladder = { angle: 0, z: 0, width: 0.45, rungSpacing: 0.3, standOff: 0.45 };
   // Thicker in larger habitats, so that it can still be seen from the floor.
-  const lightTube = { innerEnd: 4, radius: 0.012 * radius };
+  // Longer habitats have a wider gap in the middle, which leaves room to launch a glider.
+  const lightTube = { innerEnd: 4 + Math.min(8, (length - 24) / 10), radius: 0.012 * radius };
   const tube = (side: 1 | -1): Bar => ({
     a: { x: 0, y: 0, z: side * lightTube.innerEnd },
     b: { x: 0, y: 0, z: (side * habitat.length) / 2 },
@@ -107,6 +147,7 @@ export const makeLayout = ({ radius, floorGravity }: HabitatSettings): Layout =>
   const windows = count(6);
   return {
     habitat,
+    zones,
     surroundings: {
       furniture,
       bars: [tube(1), tube(-1), ...rungs],
@@ -115,6 +156,7 @@ export const makeLayout = ({ radius, floorGravity }: HabitatSettings): Layout =>
       softFloor: [
         { ...zones.garden, rollingResistance: 0.1, bounce: 0.55 },
         { ...zones.track, rollingResistance: 0.02, bounce: 0.85 },
+        ...(zones.meadow ? [{ ...zones.meadow, rollingResistance: 0.1, bounce: 0.55 }] : []),
       ],
     },
     ladderBarCount: rungs.length,
