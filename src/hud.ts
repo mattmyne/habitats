@@ -71,6 +71,7 @@ export class Hud {
   private readonly gradient = element('gradient');
   private readonly speed = element('speed');
   private readonly height = element('height');
+  private readonly habitat = element('habitat');
   private readonly sidewaysRow = element('sidewaysRow');
   private readonly sideways = element('sideways');
   private readonly message = element('message');
@@ -136,6 +137,8 @@ export class Hud {
       : Math.abs(spinward) > 0.5 * total ? `${total.toFixed(1)} m/s ${direction(spinward)}`
         : `${total.toFixed(1)} m/s`;
     this.height.textContent = `${Math.max(0, spec.radius - r - body.centreHeight).toFixed(1)} m`;
+
+    this.habitat.textContent = `${Number(spec.radius.toFixed(1))} m, ${((spec.spinRate * 30) / Math.PI).toFixed(1)} rpm`;
 
     const push = player.load.spinward;
     this.sidewaysRow.style.visibility = Math.abs(push) > 0.05 ? 'visible' : 'hidden';

@@ -11,12 +11,15 @@ export interface PatchOptions {
   texture?: number | 'spinward' | 'antispinward';
 }
 
+/** Straight pieces needed for a full circle to stay within about 1 mm of a true curve. */
+const segmentsRound = (radius: number): number => Math.max(256, Math.ceil(Math.PI * Math.sqrt(radius / 0.002)));
+
 /** Part of a cylinder about the z axis. */
 export const curvedPatch = (
   radius: number, fromAngle: number, toAngle: number, fromZ: number, toZ: number,
   { facing = 'axis', texture = 'spinward' }: PatchOptions = {},
 ): THREE.BufferGeometry => {
-  const segments = Math.max(2, Math.ceil(((toAngle - fromAngle) / (2 * Math.PI)) * 256));
+  const segments = Math.max(2, Math.ceil(((toAngle - fromAngle) / (2 * Math.PI)) * segmentsRound(radius)));
   const positions: number[] = [];
   const normals: number[] = [];
   const uvs: number[] = [];

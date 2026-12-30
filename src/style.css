@@ -52,21 +52,39 @@ dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
   background: rgb(8 10 12 / 45%);
 }
 #menu.hidden { display: none; }
-.card { max-width: 560px; padding: 26px 30px; background: rgb(20 24 26 / 93%); border-radius: 8px; font-size: 15px; line-height: 1.45; }
+.card { max-width: 1080px; display: grid; grid-template-columns: 1fr 1fr; gap: 34px; padding: 26px 30px; background: rgb(20 24 26 / 93%); border-radius: 8px; font-size: 15px; line-height: 1.45; }
 h1 { margin: 0 0 8px; font-size: 28px; line-height: 1.15; }
 .card p { margin: 0 0 16px; }
 .card .try { margin: 14px 0 0; }
-button {
+#settings {
+  display: grid; grid-template-columns: auto 1fr auto; gap: 8px 14px; align-items: center;
+  margin: 0 0 18px; padding: 10px 16px 14px; border: 1px solid var(--line); border-radius: 6px;
+}
+#settings > p, #settings > dl, #presets { grid-column: 1 / -1; margin: 0; }
+#settings legend { padding: 0 6px; font-weight: 600; }
+#settings input[type="range"] { width: 100%; min-width: 0; accent-color: var(--amber); }
+#settings input[type="number"] {
+  width: 76px; padding: 3px 6px; font: inherit; text-align: right; color: var(--ink);
+  background: rgb(0 0 0 / 35%); border: 1px solid var(--line); border-radius: 4px;
+}
+#settings .note { color: var(--quiet); font-size: 13px; }
+#presets { display: flex; flex-wrap: wrap; gap: 6px; }
+#presets button {
+  font: inherit; font-size: 13px; padding: 4px 10px; color: var(--ink); cursor: pointer;
+  background: none; border: 1px solid var(--line); border-radius: 4px;
+}
+#presets button:hover { border-color: var(--amber); }
+#enter {
   font: inherit; font-size: 18px; font-weight: 600; padding: 10px 34px; border: 0; border-radius: 5px;
   background: var(--amber); color: #1b1608; cursor: pointer;
 }
-button:hover { background: #ffc862; }
-button:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
-table { margin-top: 16px; border-collapse: collapse; width: 100%; font-size: 14px; }
+#enter:hover { background: #ffc862; }
+button:focus-visible, input:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+table { align-self: start; border-collapse: collapse; width: 100%; font-size: 14px; }
 td { padding: 3px 0; vertical-align: top; }
 td:first-child { white-space: nowrap; padding-right: 18px; }
 kbd {
   display: inline-block; min-width: 22px; padding: 0 5px; margin-right: 3px; text-align: center;
   font: inherit; font-size: 13px; border: 1px solid var(--line); border-radius: 4px;
 }
-@media (max-width: 860px) { #message { top: 260px; max-width: calc(100vw - 32px); } }
+@media (max-width: 860px) { .card { grid-template-columns: 1fr; max-width: 560px; } #message { top: 260px; max-width: calc(100vw - 32px); } }

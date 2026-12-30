@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { floorWindows, habitat, ladderBarCount, lightTube, surroundings, zones } from '../layout';
+import { zones, type Layout } from '../layout';
 import { type Bar, type Furniture } from '../physics/surroundings';
 import { curvedPatch } from './curvedPatch';
 import {
@@ -8,18 +8,33 @@ import {
 } from './textures';
 
 const fullCircle = Math.PI * 2;
-const { radius, length: stationLength } = habitat;
-const halfLength = stationLength / 2;
 
 /** Stand an object on the floor: its +y points to the axis, +x spinward, +z along the axis. */
-export const standOnFloor = (object: THREE.Object3D, angle: number, z: number, height = 0): void => {
+const standOnFloor = (object: THREE.Object3D, radius: number, angle: number, z: number): void => {
   const outward = new THREE.Vector3(Math.cos(angle), Math.sin(angle), 0);
   const spinward = new THREE.Vector3(-Math.sin(angle), Math.cos(angle), 0);
   object.quaternion.setFromRotationMatrix(
     new THREE.Matrix4().makeBasis(spinward, outward.clone().negate(), new THREE.Vector3(0, 0, 1)),
   );
-  object.position.copy(outward).multiplyScalar(radius - height).setZ(z);
+  object.position.copy(outward).multiplyScalar(radius).setZ(z);
 };
+
+/** Textures that are the same for every size of habitat, so they are drawn only once. */
+const drawn = new Map<string, THREE.Texture>();
+const shared = (name: string, draw: () => THREE.Texture): THREE.Texture => {
+  let texture = drawn.get(name);
+  if (!texture) {
+    texture = draw();
+    drawn.set(name, texture);
+  }
+  return texture;
+};
+
+/**
+ * For paint and trim lying on the floor. In a large habitat the depth buffer cannot separate
+ * surfaces a few millimetres apart in the distance, so this draws them slightly nearer.
+ */
+const onFloor = { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 } as const;
 
 /** Join copies of `make(material)` pieces that share a material into one mesh. */
 const mesh = (
@@ -45,34 +60,39 @@ const barGeometry = (bar: Bar): THREE.BufferGeometry => {
   return geometry;
 };
 
-const buildFloor = (group: THREE.Group): void => {
-  const deck = new THREE.MeshStandardMaterial({ map: plateTexture('#a9adab', '#5f6463', 2), roughness: 0.62, metalness: 0.15 });
-  const store = new THREE.MeshStandardMaterial({ map: plateTexture('#7c8588', '#43494b', 2), roughness: 0.7, metalness: 0.2 });
-  const grass = new THREE.MeshStandardMaterial({ map: grassTexture(), roughness: 1 });
-  const rubber = new THREE.MeshStandardMaterial({ map: rubberTexture(), roughness: 0.95 });
-  const trim = new THREE.MeshStandardMaterial({ color: 0x33393c, roughness: 0.5, metalness: 0.6 });
-  const paint = new THREE.MeshStandardMaterial({ color: 0xf0eadb, roughness: 0.8 });
+const buildFloor = (group: THREE.Group, { habitat, floorWindows }: Layout): void => {
+  const { radius } = habitat;
+  const halfLength = habitat.length / 2;
+  /** Texture repeats that keep the pattern the same size on the floor. */
+  const repeats = (at10m: number): number => Math.round((at10m * radius) / 10);
+  const deck = new THREE.MeshStandardMaterial({ map: shared('deck', () => plateTexture('#a9adab', '#5f6463', 2)), roughness: 0.62, metalness: 0.15 });
+  const store = new THREE.MeshStandardMaterial({ map: shared('store', () => plateTexture('#7c8588', '#43494b', 2)), roughness: 0.7, metalness: 0.2 });
+  const grass = new THREE.MeshStandardMaterial({ map: shared('grass', grassTexture), roughness: 1 });
+  const rubber = new THREE.MeshStandardMaterial({ map: shared('rubber', rubberTexture), roughness: 0.95 });
+  const trim = new THREE.MeshStandardMaterial({ color: 0x33393c, roughness: 0.5, metalness: 0.6, ...onFloor });
+  const paint = new THREE.MeshStandardMaterial({ color: 0xf0eadb, roughness: 0.8, ...onFloor });
   const hull = new THREE.MeshStandardMaterial({ color: 0xb9bfc2, roughness: 0.55, metalness: 0.4 });
   const glass = new THREE.MeshStandardMaterial({
     color: 0x9fc4d6, roughness: 0.08, metalness: 0, transparent: true, opacity: 0.12, depthWrite: false,
   });
 
   const { from, to, angularWidth, angles } = floorWindows;
-  const ring = (r: number, z0: number, z1: number, repeats: number, facing: 'axis' | 'outside' = 'axis') =>
-    curvedPatch(r, 0, fullCircle, z0, z1, { texture: repeats, facing });
+  const ring = (r: number, z0: number, z1: number, texture: number, facing: 'axis' | 'outside' = 'axis') =>
+    curvedPatch(r, 0, fullCircle, z0, z1, { texture, facing });
   // The window band is the deck between neighbouring windows.
-  const windowBand = (r: number, repeats: number, facing: 'axis' | 'outside' = 'axis') =>
+  const windowBand = (r: number, texture: number, facing: 'axis' | 'outside' = 'axis') =>
     angles.map((angle, i) => {
       const next = i + 1 < angles.length ? angles[i + 1] : angles[0] + fullCircle;
-      return curvedPatch(r, angle + angularWidth / 2, next - angularWidth / 2, from, to, { texture: repeats, facing });
+      return curvedPatch(r, angle + angularWidth / 2, next - angularWidth / 2, from, to, { texture, facing });
     });
 
-  group.add(mesh([ring(radius, zones.garden.from, zones.garden.to, 20)], grass));
+  group.add(mesh([ring(radius, zones.garden.from, zones.garden.to, repeats(20))], grass));
   group.add(mesh([
-    ring(radius, zones.deck.from, from, 31), ...windowBand(radius, 31), ring(radius, to, zones.deck.to, 31),
+    ring(radius, zones.deck.from, from, repeats(31)), ...windowBand(radius, repeats(31)),
+    ring(radius, to, zones.deck.to, repeats(31)),
   ], deck));
-  group.add(mesh([ring(radius, zones.track.from, zones.track.to, 24)], rubber));
-  group.add(mesh([ring(radius, zones.store.from, zones.store.to, 31)], store));
+  group.add(mesh([ring(radius, zones.track.from, zones.track.to, repeats(24))], rubber));
+  group.add(mesh([ring(radius, zones.store.from, zones.store.to, repeats(31))], store));
 
   const edge = 0.06;
   const trims = [zones.garden.to, zones.track.from, zones.track.to]
@@ -107,7 +127,7 @@ const buildFloor = (group: THREE.Group): void => {
   paneMesh.receiveShadow = false;
   group.add(paneMesh);
 
-  // Track lanes, with a tick every metre and a number every five.
+  // Track lanes, with a tick every metre, longer every five.
   const lanes = [0.1, 1.33, 2.67, 3.9].map((offset) => {
     const z = zones.track.from + offset;
     return ring(radius - 0.004, z - 0.025, z + 0.025, 1);
@@ -116,26 +136,33 @@ const buildFloor = (group: THREE.Group): void => {
   const around = Math.floor(fullCircle * radius);
   for (let m = 0; m < around; m++) {
     const long = m % 5 === 0 ? 0.35 : 0.15;
-    lanes.push(curvedPatch(radius - 0.004, m * metre - 0.0015, m * metre + 0.0015, zones.track.to - 0.1 - long, zones.track.to - 0.1));
+    lanes.push(curvedPatch(radius - 0.004, (m - 0.015) * metre, (m + 0.015) * metre, zones.track.to - 0.1 - long, zones.track.to - 0.1));
   }
   group.add(mesh(lanes, paint));
 
-  const lettering = (text: string, arrow: boolean, angle: number, z: number, width: number, reading: 'spinward' | 'antispinward') => {
+  const lettering = (text: string, arrow: boolean, places: number[], z: number, width: number, reading: 'spinward' | 'antispinward') => {
     const height = arrow ? width / 2 : width / 4;
     const decal = new THREE.Mesh(
-      curvedPatch(radius - 0.006, angle - height / 2 / radius, angle + height / 2 / radius, z - width / 2, z + width / 2, { texture: reading }),
-      new THREE.MeshStandardMaterial({ map: letteringTexture(text, arrow), transparent: true, roughness: 0.8, depthWrite: false }),
+      mergeGeometries(places.map((place) => curvedPatch(
+        radius - 0.006, (place - height / 2) * metre, (place + height / 2) * metre, z - width / 2, z + width / 2, { texture: reading },
+      ))),
+      new THREE.MeshStandardMaterial({
+        map: shared(text, () => letteringTexture(text, arrow)), transparent: true, roughness: 0.8, depthWrite: false, ...onFloor,
+      }),
     );
     decal.receiveShadow = true;
     group.add(decal);
   };
   const trackMiddle = (zones.track.from + zones.track.to) / 2;
-  for (let i = 0; i < 4; i++) {
-    const angle = (i * Math.PI) / 2;
-    lettering('SPINWARD', true, angle + 0.12, trackMiddle, 2.4, 'spinward');
-    lettering('ANTISPINWARD', true, angle - 0.12, trackMiddle, 2.4, 'antispinward');
+  // Places are distances round the floor, in metres. The arrows are about 16 m apart.
+  const arrowPairs = repeats(4);
+  const arrows = Array.from({ length: arrowPairs }, (_, i) => (i * fullCircle * radius) / arrowPairs);
+  lettering('SPINWARD', true, arrows.map((place) => place + 1.2), trackMiddle, 2.4, 'spinward');
+  lettering('ANTISPINWARD', true, arrows.map((place) => place - 1.2), trackMiddle, 2.4, 'antispinward');
+  const numberEvery = [5, 10, 25, 50].find((step) => around / step <= 16) ?? 100;
+  for (let m = numberEvery; m < around; m += numberEvery) {
+    lettering(`${m} m`, false, [m], zones.track.to + 0.75, 3, 'spinward');
   }
-  for (let m = 5; m < around; m += 5) lettering(`${m} m`, false, m * metre, zones.track.to + 0.75, 3, 'spinward');
 
   // Outside of the hull, with stiffening ribs.
   const outer = radius + 0.4;
@@ -143,20 +170,22 @@ const buildFloor = (group: THREE.Group): void => {
     ring(outer, -halfLength, from, 1, 'outside'), ...windowBand(outer, 1, 'outside'), ring(outer, to, halfLength, 1, 'outside'),
   ];
   for (let z = -halfLength; z <= halfLength + 0.01; z += 3) {
-    const rib = new THREE.TorusGeometry(outer, 0.14, 8, 128);
+    const rib = new THREE.TorusGeometry(outer, 0.14, 8, 256);
     rib.translate(0, 0, z);
     skin.push(rib);
   }
   // Close the gap between floor and hull at each end.
-  for (const z of [-halfLength, halfLength]) skin.push(new THREE.RingGeometry(radius, outer, 128).translate(0, 0, z));
+  for (const z of [-halfLength, halfLength]) skin.push(new THREE.RingGeometry(radius, outer, 256).translate(0, 0, z));
   hull.side = THREE.DoubleSide;
   group.add(mesh(skin, hull));
 };
 
-const buildEndWall = (side: 1 | -1): THREE.Group => {
+const buildEndWall = (side: 1 | -1, { habitat, lightTube }: Layout): THREE.Group => {
+  const { radius } = habitat;
   const group = new THREE.Group();
-  const windows = 6;
-  const windowDistance = 6.2;
+  // A ring of windows, which people on the floor can see out of.
+  const windowDistance = radius - 3.8;
+  const windows = Math.min(60, Math.round((fullCircle * windowDistance) / 6.5));
   const windowRadius = 1.9;
   const shape = new THREE.Shape().absarc(0, 0, radius + 0.4, 0, fullCircle, false);
   const centres = Array.from({ length: windows }, (_, i) => {
@@ -164,7 +193,7 @@ const buildEndWall = (side: 1 | -1): THREE.Group => {
     return new THREE.Vector2(Math.cos(angle), Math.sin(angle)).multiplyScalar(windowDistance);
   });
   for (const c of centres) shape.holes.push(new THREE.Path().absarc(c.x, c.y, windowRadius, 0, fullCircle, true));
-  const wallTexture = plateTexture('#cfcfc8', '#8b8d88', 2);
+  const wallTexture = shared('wall', () => plateTexture('#cfcfc8', '#8b8d88', 2));
   wallTexture.repeat.set(0.25, 0.25);
   const wall = new THREE.Mesh(
     new THREE.ShapeGeometry(shape, 96),
@@ -173,7 +202,7 @@ const buildEndWall = (side: 1 | -1): THREE.Group => {
   wall.receiveShadow = true;
   group.add(wall);
   const rims = centres.map((c) => new THREE.TorusGeometry(windowRadius, 0.11, 12, 64).translate(c.x, c.y, 0));
-  rims.push(new THREE.TorusGeometry(radius - 0.05, 0.12, 10, 160), new THREE.TorusGeometry(0.7, 0.12, 12, 48));
+  rims.push(new THREE.TorusGeometry(radius - 0.05, 0.12, 10, 256), new THREE.TorusGeometry(lightTube.radius + 0.58, 0.12, 12, 96));
   group.add(mesh(rims, new THREE.MeshStandardMaterial({ color: 0x3b4246, roughness: 0.4, metalness: 0.7 })));
   const panes = mesh(
     centres.map((c) => new THREE.CircleGeometry(windowRadius, 48).translate(c.x, c.y, 0)),
@@ -181,7 +210,7 @@ const buildEndWall = (side: 1 | -1): THREE.Group => {
   );
   panes.receiveShadow = false;
   group.add(panes);
-  group.position.z = side * halfLength;
+  group.position.z = (side * habitat.length) / 2;
   return group;
 };
 
@@ -237,8 +266,8 @@ const buildPlants = (planter: Furniture, seed: number): THREE.Group => {
   return group;
 };
 
-const buildFurniture = (group: THREE.Group): void => {
-  const crateMaterial = new THREE.MeshStandardMaterial({ map: crateTexture(), roughness: 0.75 });
+const buildFurniture = (group: THREE.Group, { habitat, surroundings }: Layout): void => {
+  const crateMaterial = new THREE.MeshStandardMaterial({ map: shared('crate', crateTexture), roughness: 0.75 });
   const white = new THREE.MeshStandardMaterial({ color: 0xe6e3da, roughness: 0.6 });
   const timber = new THREE.MeshStandardMaterial({ color: 0xa87a4a, roughness: 0.7 });
   const soil = new THREE.MeshStandardMaterial({ color: 0x3b2c20, roughness: 1 });
@@ -266,7 +295,7 @@ const buildFurniture = (group: THREE.Group): void => {
         white, true,
       ));
     }
-    standOnFloor(holder, item.angle, item.z);
+    standOnFloor(holder, habitat.radius, item.angle, item.z);
     group.add(holder);
   });
 };
@@ -280,12 +309,24 @@ export interface Station {
   readonly playerFigure: THREE.Group;
 }
 
-export const buildStation = (): Station => {
+/**
+ * How the light of the tubes fades with distance d, as intensity / d^decay. At 10 m radius it is the
+ * usual inverse square. In larger habitats it fades more slowly. That keeps the floor equally bright
+ * and stops everything near the axis being far too bright, as real tubes along the axis would.
+ */
+const lightFor = (radius: number): { intensity: number; decay: number } => {
+  const decay = Math.min(2, Math.log(4) / Math.log(radius / 5));
+  return { intensity: 2.9 * radius ** decay, decay };
+};
+
+export const buildStation = (layout: Layout): Station => {
+  const { surroundings, ladderBarCount, lightTube } = layout;
+  const { radius } = layout.habitat;
   const group = new THREE.Group();
-  buildFloor(group);
-  buildFurniture(group);
-  const nearEndWall = buildEndWall(1);
-  group.add(nearEndWall, buildEndWall(-1));
+  buildFloor(group, layout);
+  buildFurniture(group, layout);
+  const nearEndWall = buildEndWall(1, layout);
+  group.add(nearEndWall, buildEndWall(-1, layout));
 
   const bars = surroundings.bars;
   group.add(mesh(
@@ -299,18 +340,31 @@ export const buildStation = (): Station => {
   );
   group.add(glow);
   for (const side of [1, -1]) {
-    const light = new THREE.PointLight(0xfff1dc, 290, 0, 2);
+    const { intensity, decay } = lightFor(radius);
+    const light = new THREE.PointLight(0xfff1dc, intensity, 0, decay);
     light.position.set(0, 0, side * (lightTube.innerEnd + 1));
     light.castShadow = true;
     light.shadow.mapSize.set(2048, 2048);
-    light.shadow.camera.near = 0.3;
-    light.shadow.camera.far = 20;
-    light.shadow.bias = -0.002;
-    light.shadow.normalBias = 0.02;
+    // Scaled so that shadows are equally accurate, for their distance, in every size of habitat.
+    const size = radius / 10;
+    light.shadow.camera.near = Math.min(3, 0.3 * size);
+    light.shadow.camera.far = 20 * size;
+    light.shadow.bias = -0.002 / size;
+    light.shadow.normalBias = 0.02 * size;
     light.shadow.radius = 3;
     group.add(light);
   }
   const playerFigure = buildPerson(0xe07b2c);
   group.add(playerFigure);
   return { group, nearEndWall, playerFigure };
+};
+
+/** Frees the graphics memory of a station that is being replaced. Shared textures are kept. */
+export const disposeStation = ({ group }: Station): void => {
+  group.traverse((object) => {
+    if (object instanceof THREE.PointLight) object.dispose();
+    if (!(object instanceof THREE.Mesh)) return;
+    object.geometry.dispose();
+    (object.material as THREE.Material).dispose();
+  });
 };

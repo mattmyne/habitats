@@ -9,8 +9,9 @@ import { body, idleInput, Player } from '../src/physics/player';
 import { emptySurroundings, ladderBars, type Surroundings } from '../src/physics/surroundings';
 import { World } from '../src/physics/world';
 import { describeCollision, describeTouchdown } from '../src/hud';
-import { habitat, startPlace, surroundings } from '../src/layout';
+import { defaultSettings, makeLayout } from '../src/layout';
 
+const { habitat, surroundings, startPlace } = makeLayout(defaultSettings);
 const small = makeHabitat(10, 24);
 const tennis = ballTypes[0];
 const steel = ballTypes[2];

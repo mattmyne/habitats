@@ -19,6 +19,7 @@
       <div><dt>At feet / head</dt><dd id="gradient"></dd></div>
       <div><dt>Moving</dt><dd id="speed"></dd></div>
       <div><dt>Feet above floor</dt><dd id="height"></dd></div>
+      <div><dt>Habitat</dt><dd id="habitat"></dd></div>
       <div id="sidewaysRow"><dt>Sideways push</dt><dd id="sideways"></dd></div>
     </dl>
   </section>
@@ -38,9 +39,35 @@
 
 <div id="menu">
   <div class="card">
+   <div>
     <h1>Rotating habitat</h1>
-    <p>You are inside a drum 10 m from axis to floor, turning 9.5 times a minute. Nothing pulls you down: the floor pushes you round in a circle, and that push is your weight.</p>
+    <p>You are inside a spinning drum. Nothing pulls you down: the floor pushes you round in a circle, and that push is your weight.</p>
+    <fieldset id="settings">
+      <legend>Habitat</legend>
+      <label for="radiusSlider">Radius</label>
+      <input id="radiusSlider" type="range" min="0" max="1000" step="any">
+      <span><input id="radiusBox" type="number" min="10" max="250" step="any" aria-label="Radius in metres"> m</span>
+      <label for="spinSlider">Spin</label>
+      <input id="spinSlider" type="range" min="0" max="1000" step="any">
+      <span><input id="spinBox" type="number" min="0" step="any" aria-label="Spin in turns a minute"> rpm</span>
+      <p class="note">Changing the radius keeps your weight the same by changing the spin. Any change starts you again, without the balls.</p>
+      <dl>
+        <div><dt>Weight at the floor</dt><dd id="floorGravity"></dd></div>
+        <div><dt>Speed of the floor</dt><dd id="floorSpeed"></dd></div>
+      </dl>
+      <p id="comfort"></p>
+      <div id="presets">
+        <button type="button" data-radius="10" data-gravity="1">10 m, 1 g</button>
+        <button type="button" data-radius="25" data-gravity="1">25 m, 1 g</button>
+        <button type="button" data-radius="56" data-gravity="1">56 m, 1 g</button>
+        <button type="button" data-radius="224" data-gravity="1">224 m, 1 g</button>
+        <button type="button" data-radius="10" data-gravity="0.38">10 m, Mars weight</button>
+        <button type="button" data-radius="10" data-gravity="0.165">10 m, Moon weight</button>
+      </div>
+    </fieldset>
     <button id="enter" type="button">Enter</button>
+    <p class="try"><strong>Try first:</strong> look along the axis and drop a ball. Then sprint against the painted arrows marked SPINWARD and watch your weight. Try the same in a larger habitat to see how much less it matters.</p>
+   </div>
     <table>
       <tr><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> + mouse</td><td>Walk and look</td></tr>
       <tr><td><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></td><td>Walk, run or sprint; <kbd>Shift</kbd> goes one faster</td></tr>
@@ -58,7 +85,6 @@
       <tr><td><kbd>C</kbd> / <kbd>R</kbd></td><td>Clear the balls / return to the start</td></tr>
       <tr><td><kbd>Esc</kbd></td><td>Pause and show this list</td></tr>
     </table>
-    <p class="try"><strong>Try first:</strong> look along the axis and drop a ball. Then sprint against the painted arrows marked SPINWARD and watch your weight.</p>
   </div>
 </div>
 <script type="module" src="/src/main.ts"></script>

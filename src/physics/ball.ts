@@ -202,13 +202,28 @@ export const furnitureContact = (
   return { normal: toWorld(normal[0], normal[1], normal[2]), depth: toFace[axis] + radius };
 };
 
+/** Whether a ball is too far from a bar to touch it. Quick, because a long ladder has hundreds of rungs. */
+const clearOfBar = ({ a, b, radius }: Bar, p: Vec3, ballRadius: number): boolean => {
+  const reach = radius + ballRadius;
+  return (p.z < Math.min(a.z, b.z) - reach) || (p.z > Math.max(a.z, b.z) + reach)
+    || (p.x < Math.min(a.x, b.x) - reach) || (p.x > Math.max(a.x, b.x) + reach)
+    || (p.y < Math.min(a.y, b.y) - reach) || (p.y > Math.max(a.y, b.y) + reach);
+};
+
 export const fixedContacts = (
   spec: HabitatSpec, surroundings: Surroundings, p: Vec3, radius: number,
 ): Contact[] => {
   const found: Contact[] = [];
   const keep = (contact: Contact | null): void => { if (contact) found.push(contact); };
-  for (const item of surroundings.furniture) keep(furnitureContact(spec, item, p, radius));
-  for (const bar of surroundings.bars) keep(barContact(bar, p, radius));
+  const height = spec.radius - axialDistance(p) - radius;
+  for (const item of surroundings.furniture) {
+    // No part of its flat top is further from the floor than its height.
+    if ((height > item.height) || (Math.abs(p.z - item.z) > item.depth / 2 + radius)) continue;
+    keep(furnitureContact(spec, item, p, radius));
+  }
+  for (const bar of surroundings.bars) {
+    if (!clearOfBar(bar, p, radius)) keep(barContact(bar, p, radius));
+  }
   keep(endWallContact(spec, p, radius));
   const floor = floorContact(spec, p, radius);
   if (floor) {
@@ -241,7 +256,7 @@ export const collideBalls = (a: Ball, b: Ball): boolean => {
 /** The path a ball would take from here until it first touches something fixed. */
 export const predictFlight = (
   spec: HabitatSpec, surroundings: Surroundings, type: BallType,
-  start: Vec3, velocity: Vec3, dt = 1 / 60, maxTime = 6,
+  start: Vec3, velocity: Vec3, dt = 1 / 60, maxTime = 12,
 ): Vec3[] => {
   const path = [start];
   let state = { position: start, velocity };
@@ -258,7 +273,7 @@ export const predictFlight = (
  * release point, with the same air. It ends where it meets the habitat's floor or an end wall.
  */
 export const earthFlight = (
-  spec: HabitatSpec, type: BallType, start: Vec3, velocity: Vec3, dt = 1 / 120, maxTime = 6,
+  spec: HabitatSpec, type: BallType, start: Vec3, velocity: Vec3, dt = 1 / 120, maxTime = 60,
 ): Vec3[] => {
   const down = scale(outwardAt(angleOf(start)), spec.spinRate * spec.spinRate * spec.radius);
   const still = { ...spec, spinRate: 0 };

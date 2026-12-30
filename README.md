@@ -1,7 +1,8 @@
 # Rotating habitat
 
-A walk-in simulator of a rotating space habitat. Stage 1 is a small test station: 10 m from axis
-to floor, 24 m long, turning at 9.46 rpm to give 1 g at the floor.
+A walk-in simulator of a rotating space habitat. It starts as a small test station: 10 m from axis
+to floor, 24 m long, turning at 9.46 rpm to give 1 g at the floor. The opening screen lets you change
+the radius, from 10 to 250 m, and the spin.
 
 ## Running it
 
@@ -17,7 +18,11 @@ The controls are listed on the opening screen; press Esc to see them again.
 
 ## Things to try
 
-- **Drop a ball** (right mouse) while looking along the axis. It lands 0.64 m antispinward of the
+- **Compare sizes** with the buttons on the opening screen (Esc to go back to it). In a 224 m habitat,
+  walking spinward adds 7% to your weight instead of 33%, and a dropped ball lands 11 cm from the
+  point below your hand instead of 64 cm. Changing the radius keeps your weight the same by changing the spin.
+- **Stop the spin** (0 rpm) and jump. Nothing brings you back, so you carry on to the far side.
+- **Drop a ball** (right mouse) while looking along the axis. At 10 m radius it lands 0.64 m antispinward of the
   point below your hand. If you face spinward instead, it drifts back into your legs.
 - **Throw a ball**, then press V. The path curves inside (amber), but is almost
   straight seen from outside (blue).
@@ -65,6 +70,8 @@ outside, and the exact formula for where a dropped ball lands.
   floor automatically as you get near it.
 - The wings only add drag. They give no lift, so you cannot glide or steer with them, and they do
   not touch furniture or walls.
+- Changing the radius or spin starts you again in a new habitat. You cannot feel it speed up or slow down.
+- The light from the tubes fades more slowly in larger habitats, so that the floor stays equally bright.
 - Landings and collisions never injure you or knock you over. You only get a message.
 - You always jump at 3 m/s, whatever your weight.
 - You cannot collide with the ladder, only climb it. Furniture does not move.
@@ -76,7 +83,8 @@ outside, and the exact formula for where a dropped ball lands.
 | Path | Contents |
 |---|---|
 | `src/physics/` | The simulation. Does not use Three.js or the browser. |
-| `src/layout.ts` | Station size, floor zones, furniture and ladder |
+| `src/layout.ts` | Floor zones, furniture, windows and ladder, for any radius and spin |
+| `src/settingsPanel.ts` | The radius and spin controls |
 | `src/view/` | Station model, textures, sky, wings, path lines and ball markers |
 | `src/main.ts` | Cameras, controls and the main loop |
 | `tests/` | Physics tests |
