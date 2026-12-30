@@ -1,0 +1,71 @@
+# Rotating habitat
+
+A walk-in simulator of a rotating space habitat. Stage 1 is a small test station: 10 m from axis
+to floor, 24 m long, turning at 9.46 rpm to give 1 g at the floor.
+
+## Running it
+
+```
+npm install
+npm run dev
+```
+
+Then open http://localhost:5173. `npm test` runs the physics tests and `npm run build` makes a
+version for a web server in `dist`.
+
+The controls are listed on the opening screen; press Esc to see them again.
+
+## Things to try
+
+- **Drop a ball** (right mouse) while looking along the axis. It lands 0.64 m antispinward of the
+  point below your hand. If you face spinward instead, it drifts back into your legs.
+- **Throw a ball**, then press V. The path curves inside (amber), but is almost
+  straight seen from outside (blue).
+- **Sprint antispinward** (3, then W) and watch your weight fall to about 0.03 g. Then jump.
+- **Watch the whole path** of the last ball, bounces and rolling included: it is drawn until the ball
+  stops. Seen from outside, a ball rolling on the floor goes round in circles, because the floor does.
+  Where the ball is within 5 cm of the floor, the path is pink inside and purple outside. P hides it.
+- **Follow a ball** with its marker. The last ball you released has a larger cross-hair showing its
+  distance from you, or an arrow towards it if it is out of view and still moving. M hides the markers.
+- **Climb the ladder** and watch the sideways push in the readings. Let go at the axis and you float.
+  Throwing a steel ball there pushes you slowly the other way.
+
+## How the physics works
+
+Everything is calculated in the frame that turns with the habitat. There is no gravity in the code.
+
+- **Free flight** is exact. Each step converts to the non-rotating frame, moves in a straight line
+  and converts back (`freeFlight` in `src/physics/rotatingFrame.ts`). This is the exact solution for
+  centrifugal plus Coriolis acceleration.
+- **Air** turns with the habitat, so drag depends on speed relative to the habitat.
+- **Rolling** balls are slowed by a resistance proportional to their weight. It is lowest on the hard
+  floor, higher on the running track and much higher on grass. The values are estimates. A ball
+  rolling along the axis swings back and forth, because the habitat turns the axis it is spinning about.
+- **Bounces** are lower on the running track than on the hard floor, and lowest on grass. These values
+  are estimates too.
+- **Weight** is the push needed to hold you at your distance from the axis. It uses your centre of
+  mass, which is 0.95 m nearer the axis than your feet, so you weigh 0.905 g standing still.
+- **Grip** is proportional to weight, which is why an antispinward sprint never quite reaches zero.
+
+The tests compare this with an independent numerical integration, straight-line motion seen from
+outside, and the exact formula for where a dropped ball lands.
+
+## Simplifications
+
+- Balls have no lift from spin (Magnus effect).
+- In flight your body keeps its orientation relative to the habitat, and you turn your feet to the
+  floor automatically as you get near it.
+- You always jump at 3 m/s, whatever your weight.
+- You cannot collide with the ladder, only climb it. Furniture does not move.
+- The readings show what you would feel. A screen cannot reproduce weight, or the dizziness that
+  turning your head at 9.5 rpm would cause.
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `src/physics/` | The simulation. Does not use Three.js or the browser. |
+| `src/layout.ts` | Station size, floor zones, furniture and ladder |
+| `src/view/` | Station model, textures, sky, path lines and ball markers |
+| `src/main.ts` | Cameras, controls and the main loop |
+| `tests/` | Physics tests |

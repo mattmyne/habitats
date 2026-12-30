@@ -1,0 +1,358 @@
+import * as THREE from 'three';
+import { habitat, startPlace, surroundings } from './layout';
+import { ballTypes, predictFlight, type Ball } from './physics/ball';
+import { axialDistance } from './physics/rotatingFrame';
+import { type PlayerInput } from './physics/player';
+import { addScaled, scale, sub, length, add, zero, type Vec3 } from './physics/vec3';
+import { World } from './physics/world';
+import { Hud, describeLanding } from './hud';
+import { Input, type Aim } from './input';
+import { BallMarkers, type MarkedBall, type Rect } from './view/ballMarkers';
+import { PathLine } from './view/pathLine';
+import { buildSky } from './view/sky';
+import { buildStation } from './view/station';
+
+const canvas = document.getElementById('view') as HTMLCanvasElement;
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.shadowMap.autoUpdate = false;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.autoClear = false;
+
+// The scene itself does not rotate. The station turns inside it, carrying the player's camera.
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x020306);
+const sky = buildSky();
+scene.add(sky, new THREE.AmbientLight(0xdfe8f2, 0.85));
+const station = buildStation();
+scene.add(station.group);
+
+const insideCamera = new THREE.PerspectiveCamera(78, 1, 0.05, 8000);
+station.group.add(insideCamera);
+const outsideCamera = new THREE.PerspectiveCamera(30, 1, 1, 8000);
+let outsideDistance = 56;
+
+const world = new World(habitat, surroundings);
+world.player.placeOnFloor(startPlace.angle, startPlace.z);
+
+const hud = new Hud();
+let started = false;
+const input = new Input(canvas, (open) => {
+  if (!open && !started) started = true;
+  hud.setMenu(open, started);
+  if (!open && !input.captured) {
+    hud.say('This browser will not capture the mouse. Drag to look round, and hold G to throw.');
+  }
+});
+document.getElementById('enter')!.addEventListener('click', () => void input.enter());
+
+// --- Balls and the lines that show their paths ---
+
+const stripeTexture = (() => {
+  const stripe = document.createElement('canvas');
+  stripe.width = 64;
+  stripe.height = 32;
+  const g = stripe.getContext('2d')!;
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, 64, 32);
+  g.fillStyle = '#444';
+  g.fillRect(0, 14, 64, 3);
+  g.fillRect(0, 0, 3, 32);
+  g.fillRect(32, 0, 3, 32);
+  const texture = new THREE.CanvasTexture(stripe);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+})();
+const ballLooks = new Map(ballTypes.map((type) => [type, {
+  geometry: new THREE.SphereGeometry(type.radius, 28, 18),
+  material: new THREE.MeshStandardMaterial({
+    color: type.colour, map: stripeTexture,
+    roughness: type.name === 'Steel ball' ? 0.25 : 0.7, metalness: type.name === 'Steel ball' ? 0.6 : 0,
+  }),
+}]));
+
+/** Paths as seen from inside, turning with the habitat, and from outside, not turning. */
+const insideColour = 0xf2b33d;
+const outsideColour = 0x2e9bff;
+/** The same paths while the ball is on the floor. */
+const insideGroundColour = 0xd4148e;
+const outsideGroundColour = 0x7a2be0;
+/** Metres between ball and floor below which it counts as on the floor. */
+const groundTolerance = 0.05;
+/** Enough for a ball that rolls for more than a minute. */
+const maxTrackSegments = 8000;
+let tracksOn = true;
+
+const ballMeshes = new Map<Ball, THREE.Mesh>();
+
+/** The track of the last ball released, both as the habitat sees it and as an outside observer does. */
+const hereTrack = new PathLine(maxTrackSegments, {
+  colour: insideColour, groundColour: insideGroundColour, width: 3, opacity: 0.85,
+});
+const outsideTrack = new PathLine(maxTrackSegments, {
+  colour: outsideColour, groundColour: outsideGroundColour, width: 3,
+});
+station.group.add(hereTrack.object);
+scene.add(outsideTrack.object);
+/** The ball being tracked, until it stops. */
+let trackedBall: Ball | null = null;
+
+const startTrack = (ball: Ball | null): void => {
+  hereTrack.clear();
+  outsideTrack.clear();
+  trackedBall = ball;
+};
+const recordTrack = (): void => {
+  if (!trackedBall) return;
+  const { position, type } = trackedBall;
+  const onGround = habitat.radius - axialDistance(position) - type.radius < groundTolerance;
+  hereTrack.extend(position, 0.03, onGround);
+  outsideTrack.extend(world.toOutside(position), 0.1, onGround);
+  if (trackedBall.asleep) trackedBall = null;
+};
+const showBalls = (): void => {
+  for (const [ball, ballMesh] of ballMeshes) {
+    if (world.balls.includes(ball)) continue;
+    ballMesh.removeFromParent();
+    ballMeshes.delete(ball);
+  }
+  for (const ball of world.balls) {
+    let ballMesh = ballMeshes.get(ball);
+    if (!ballMesh) {
+      const look = ballLooks.get(ball.type)!;
+      ballMesh = new THREE.Mesh(look.geometry, look.material);
+      ballMesh.castShadow = true;
+      ballMesh.receiveShadow = true;
+      station.group.add(ballMesh);
+      ballMeshes.set(ball, ballMesh);
+    }
+    ballMesh.position.copy(ball.position);
+    ballMesh.quaternion.copy(ball.orientation);
+  }
+};
+
+// Cross-hairs over the balls, which are hard to see from more than a few metres away.
+const markers = new BallMarkers(document.getElementById('markers') as HTMLCanvasElement);
+let markersOn = true;
+
+const markBalls = (outside: boolean, rect: Rect, small: boolean): void => {
+  markers.clear(rect);
+  if (!markersOn) return;
+  const camera = outside ? outsideCamera : insideCamera;
+  const latest = world.balls[world.balls.length - 1];
+  // The inset is too small to mark every ball in it.
+  const marked = (small && latest) ? [latest] : world.balls;
+  markers.draw(marked.map((ball): MarkedBall => ({
+    seen: new THREE.Vector3().copy(ball.position)
+      .applyMatrix4(station.group.matrixWorld).applyMatrix4(camera.matrixWorldInverse),
+    radius: ball.type.radius,
+    colour: ball.type.colour,
+    moving: !ball.asleep,
+    latest: ball === latest,
+    label: `${length(sub(ball.position, world.player.eye)).toFixed(1)} m`,
+  })), THREE.MathUtils.degToRad(camera.fov), rect, small, outside ? outsideColour : insideColour);
+};
+
+const predictedLine = new PathLine(400, { colour: insideColour, width: 4 });
+station.group.add(predictedLine.object);
+
+// --- Controls ---
+
+const paces = [
+  { name: 'Walk', speed: 1.5 },
+  { name: 'Run', speed: 5 },
+  { name: 'Sprint', speed: 10 },
+];
+let pace = 0;
+let ballIndex = 0;
+let slow = false;
+let outsideIsMain = false;
+let aimingFor: Aim = 'none';
+let aimTime = 0;
+
+const throwSpeed = (): number => (aimingFor === 'drop' ? 0 : Math.min(18, 3 + aimTime * 9));
+
+const readControls = (dt: number): PlayerInput => {
+  const { player } = world;
+  const look = input.takeLook();
+  player.turn(look.yaw, look.pitch);
+  if (outsideIsMain && look.wheel) {
+    outsideDistance = Math.min(140, Math.max(35, outsideDistance * 1.08 ** look.wheel));
+  }
+  for (let i = 0; i < paces.length; i++) if (input.take(`Digit${i + 1}`)) pace = i;
+  if (input.take('KeyB')) ballIndex = (ballIndex + 1) % ballTypes.length;
+  if (input.take('KeyV')) outsideIsMain = !outsideIsMain;
+  if (input.take('KeyT')) slow = !slow;
+  if (input.take('KeyM')) markersOn = !markersOn;
+  if (input.take('KeyP')) tracksOn = !tracksOn;
+  if (input.take('KeyC')) {
+    world.balls.length = 0;
+    startTrack(null);
+  }
+  if (input.take('KeyR')) {
+    player.placeOnFloor(startPlace.angle, startPlace.z);
+    lastEye = null;
+  }
+
+  const aim = input.aim;
+  if (aim !== 'none') {
+    aimTime = aim === aimingFor ? aimTime + dt : 0;
+    aimingFor = aim;
+  } else if (aimingFor !== 'none') {
+    // Opening the menu cancels a throw; letting go of the button makes it.
+    if (!input.menuOpen) startTrack(world.release(ballTypes[ballIndex], throwSpeed()));
+    aimingFor = 'none';
+    aimTime = 0;
+  }
+
+  const faster = input.held.has('ShiftLeft') || input.held.has('ShiftRight');
+  return {
+    forward: input.axis(['KeyW', 'ArrowUp'], ['KeyS', 'ArrowDown']),
+    strafe: input.axis(['KeyD', 'ArrowRight'], ['KeyA', 'ArrowLeft']),
+    speed: paces[Math.min(paces.length - 1, pace + (faster ? 1 : 0))].speed,
+    jump: input.take('Space'),
+    grab: input.take('KeyE'),
+    jet: input.held.has('KeyF'),
+  };
+};
+
+const showPrediction = (): void => {
+  if (aimingFor === 'none') {
+    predictedLine.clear();
+    return;
+  }
+  const type = ballTypes[ballIndex];
+  const hand = world.hand(aimingFor === 'drop');
+  const velocity = add(hand.velocity, scale(world.player.look, throwSpeed()));
+  predictedLine.setPoints(predictFlight(habitat, surroundings, type, hand.position, velocity));
+};
+
+// --- Cameras ---
+
+/** Eases the eyes over sudden moves, such as stepping up or taking hold of the ladder. */
+let eyeOffset: Vec3 = zero;
+let lastEye: Vec3 | null = null;
+
+const placeCameras = (dt: number): void => {
+  const { player } = world;
+  const eye = player.eye;
+  if (lastEye) {
+    const surprise = sub(addScaled(lastEye, player.velocity, dt), eye);
+    if (length(surprise) > 0.06) eyeOffset = add(eyeOffset, surprise);
+  } else {
+    eyeOffset = zero;
+  }
+  lastEye = eye;
+  if (player.landingSpeed > 0) {
+    // Knees bend on landing.
+    eyeOffset = addScaled(eyeOffset, player.up, -Math.min(0.35, player.landingSpeed * 0.04));
+    if (player.landingSpeed > 5.5) {
+      hud.say(`Hard landing: you hit the floor at ${player.landingSpeed.toFixed(1)} m/s.`);
+    }
+    player.landingSpeed = 0;
+  }
+  eyeOffset = scale(eyeOffset, Math.exp(-dt * 9));
+
+  const look = player.look;
+  const right = player.right;
+  const cameraUp = addScaled(scale(player.up, Math.cos(player.pitch)), player.forward, -Math.sin(player.pitch));
+  insideCamera.position.copy(add(eye, eyeOffset));
+  insideCamera.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(
+    new THREE.Vector3().copy(right), new THREE.Vector3().copy(cameraUp), new THREE.Vector3().copy(scale(look, -1)),
+  ));
+
+  station.playerFigure.position.copy(player.feet);
+  station.playerFigure.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(
+    new THREE.Vector3().copy(player.forward), new THREE.Vector3().copy(player.up), new THREE.Vector3().copy(right),
+  ));
+
+  outsideCamera.position.set(5, 4, outsideDistance);
+  outsideCamera.lookAt(0, 0, 0);
+};
+
+/** The player's own body is not drawn in the inside view, but still casts a shadow there. */
+const figureMaterials = station.playerFigure.children
+  .map((child) => (child as THREE.Mesh).material as THREE.MeshStandardMaterial);
+
+const draw = (outside: boolean, rect: Rect): void => {
+  const camera = outside ? outsideCamera : insideCamera;
+  camera.aspect = rect.width / rect.height;
+  camera.updateProjectionMatrix();
+  station.nearEndWall.visible = !outside;
+  for (const material of figureMaterials) {
+    material.colorWrite = outside;
+    material.depthWrite = outside;
+  }
+  hereTrack.object.visible = tracksOn && !outside;
+  outsideTrack.object.visible = tracksOn && outside;
+  const bottom = window.innerHeight - rect.top - rect.height;
+  renderer.setViewport(rect.left, bottom, rect.width, rect.height);
+  renderer.setScissor(rect.left, bottom, rect.width, rect.height);
+  renderer.setScissorTest(true);
+  renderer.clear();
+  renderer.render(scene, camera);
+};
+
+const layoutViews = (): { main: Rect; inset: Rect } => {
+  const width = window.innerWidth;
+  const height = window.innerHeight;
+  const size = Math.round(Math.min(height * 0.36, width * 0.3));
+  return {
+    main: { left: 0, top: 0, width, height },
+    inset: { left: 16, top: height - size - 16, width: size, height: size },
+  };
+};
+
+const resize = (): void => {
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  markers.resize(window.innerWidth, window.innerHeight, renderer.getPixelRatio());
+};
+window.addEventListener('resize', resize);
+resize();
+
+// --- Main loop ---
+
+const frame = (realDt: number): void => {
+  const paused = started && input.menuOpen;
+  const dt = paused ? 0 : Math.min(realDt, 0.05) * (slow ? 0.2 : 1);
+  const controls = readControls(realDt);
+  input.endFrame();
+  if (dt > 0) {
+    world.advance(dt, controls);
+    recordTrack();
+    for (const landing of world.takeLandings()) {
+      const text = describeLanding(landing);
+      if (text) hud.say(text);
+    }
+    placeCameras(dt);
+  }
+  showBalls();
+  showPrediction();
+  station.group.rotation.z = world.turned;
+
+  const status = [
+    paces[pace].name, ballTypes[ballIndex].name, ...(slow ? ['Slow motion'] : []),
+  ].join('  ·  ');
+  hud.update(world, realDt, { status, aim: aimingFor, throwSpeed: throwSpeed() });
+
+  const { main, inset } = layoutViews();
+  hud.placeInset(inset, outsideIsMain);
+  renderer.shadowMap.needsUpdate = true;
+  draw(outsideIsMain, main);
+  markBalls(outsideIsMain, main, false);
+  draw(!outsideIsMain, inset);
+  markBalls(!outsideIsMain, inset, true);
+};
+
+const timer = new THREE.Timer();
+renderer.setAnimationLoop((now) => {
+  timer.update(now);
+  frame(timer.getDelta());
+});
+
+if (import.meta.env.DEV) {
+  // For checking the simulation from the browser console.
+  Object.assign(window, { habitatDebug: { world, input, renderer, frame } });
+}
