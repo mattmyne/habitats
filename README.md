@@ -24,6 +24,11 @@ when you face fore the habitat turns anticlockwise, with spinward on your right.
 anywhere, so fore and aft are only a convention. If you float past the axis, SPIN and ASP change sides, because the floor that was above you is now
 the one below. They change about 10 cm past it, so that they do not flicker when you float at the centre.
 
+While you are gliding, a gauge to the right of the centre shows your vertical speed. A green bar grows upwards
+when you climb, and an amber one downwards when you sink. It turns red above 5.5 m/s, which would make a hard
+landing. The scale is stretched near the middle, so that a gentle glide still shows. The exact figure is with the
+other readings.
+
 ## Things to try
 
 - **Compare sizes** with the buttons on the opening screen (Esc to go back to it). In a 224 m habitat,
@@ -114,6 +119,7 @@ outside, and the exact formula for where a dropped ball lands.
 | `src/physics/glider.ts` | The glider's lift, drag, stall and steering |
 | `src/layout.ts` | Floor zones, furniture, trees, windows and ladder, for any radius, length and spin |
 | `src/compass.ts` | The compass at the top of the screen |
+| `src/climbGauge.ts` | The glider's vertical speed gauge |
 | `src/settingsPanel.ts` | The radius, length and spin controls |
 | `src/random.ts` | Repeatable random numbers for textures, sky and trees |
 | `src/view/` | Station model, textures, sky, wings, glider, path lines and ball markers |

@@ -1,3 +1,4 @@
+import { ClimbGauge, hardLanding } from './climbGauge';
 import { Compass } from './compass';
 import { axialDistance, earthGravity } from './physics/rotatingFrame';
 import { body, type Collision, type Touchdown } from './physics/player';
@@ -29,8 +30,6 @@ export const describeLanding = (landing: BallLanding): string | null => {
     : `Landed within 5 cm of ${reference}.`;
 };
 
-/** Downward speed, in m/s, above which a landing would hurt: a fall of about 1.5 m on Earth. */
-const hardLanding = 5.5;
 /** Sideways speed, in m/s, that leaves the player sliding after they land. */
 const slidingLanding = 5;
 /** An ordinary jump stays below this many metres, and is not worth a message. */
@@ -77,6 +76,7 @@ export class Hud {
   private readonly airspeed = element('airspeed');
   private readonly sinkingLabel = element('sinkingLabel');
   private readonly sinking = element('sinking');
+  private readonly climbGauge = new ClimbGauge(element('climbGauge'));
   private readonly bank = element('bank');
   private readonly sidewaysRow = element('sidewaysRow');
   private readonly sideways = element('sideways');
@@ -154,6 +154,7 @@ export class Hud {
 
     const { flight } = player;
     this.flightRows.style.display = flight ? '' : 'none';
+    this.climbGauge.update(flight ? -flight.sinking : null, dt);
     if (flight) {
       this.airspeed.textContent = `${flight.airspeed.toFixed(1)} m/s`;
       this.sinkingLabel.textContent = flight.sinking >= 0 ? 'Sinking' : 'Climbing';
