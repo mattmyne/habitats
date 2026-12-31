@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { makeLayout } from '../src/layout';
-import { coefficients, glider } from '../src/physics/glider';
+import { coefficients, glider, maxLift, stallSpeed } from '../src/physics/glider';
 import { body, idleInput, Player, type PlayerInput } from '../src/physics/player';
 import { axialDistance, earthGravity, makeHabitat, outwardAt, pointAt, spinwardAt } from '../src/physics/rotatingFrame';
 import { emptySurroundings } from '../src/physics/surroundings';
@@ -88,6 +88,34 @@ describe('glider in the habitat', () => {
       flyFor(player, 10);
       expect(player.flight!.bank * side).toBeGreaterThan(0.4);
     }
+  });
+
+  it('shows the slowest speed at which the wing can still hold it up', () => {
+    const { spinRate } = habitat;
+    for (const share of [-1, 0, 1]) {
+      const speed = stallSpeed(spinRate, 180, share, 0.4);
+      const lift = (0.6 * glider.wingArea * maxLift * speed ** 2) / glider.mass;
+      expect(lift * Math.cos(0.4)).toBeCloseTo((spinRate * 180 + share * speed) ** 2 / 180, 9);
+    }
+    expect(maxLift).toBeGreaterThan(coefficients(glider.stallFrom).lift - 1e-3);
+  });
+
+  it('has a higher stall speed flying spinward, near the floor and in a bank', () => {
+    const usual = flying(100, -1).flight!.stallSpeed;
+    expect(flying(100, 1).flight!.stallSpeed).toBeGreaterThan(usual * 1.3);
+    expect(flying(20, -1).flight!.stallSpeed).toBeGreaterThan(usual * 1.1);
+    expect(stallSpeed(habitat.spinRate, 124, -1, 0.8)).toBeGreaterThan(stallSpeed(habitat.spinRate, 124, -1, 0));
+    expect(stallSpeed(0, 124, 1, 0)).toBe(0);
+    expect(stallSpeed(habitat.spinRate, 1, 1, 0)).toBe(Infinity);
+  });
+
+  it.each([1, -1] as const)('settles above the stall speed when left alone (%d)', (way) => {
+    const player = flying(60, way);
+    flyFor(player, 10);
+    const { airspeed, stallSpeed: slowest, stalled } = player.flight!;
+    expect(stalled).toBe(false);
+    expect(airspeed / slowest).toBeGreaterThan(1.15);
+    expect(airspeed / slowest).toBeLessThan(1.7);
   });
 
   it('stalls if the nose is held up, and recovers by itself afterwards', () => {

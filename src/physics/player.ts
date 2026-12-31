@@ -5,7 +5,7 @@ import {
   airDensity, angleOf, axialDistance, freeFlight, outwardAt, pointAt, spinwardAt, supportAcceleration,
   type HabitatSpec,
 } from './rotatingFrame';
-import { airflowOver, coefficients, glider, gliderAcceleration, steer, type Attitude } from './glider';
+import { airflowOver, coefficients, glider, gliderAcceleration, stallSpeed, steer, type Attitude } from './glider';
 import { barContact, endWallContact } from './ball';
 import { pushOutOfFurniture, supportRadius, type FurnitureKind, type Surroundings } from './surroundings';
 
@@ -84,6 +84,8 @@ export interface Collision {
 /** What a glider pilot's instruments show. */
 export interface FlightReadings {
   readonly airspeed: number;
+  /** The slowest airspeed that would hold it at this height, on this heading and with this bank. */
+  readonly stallSpeed: number;
   /** Speed towards the floor, m/s. */
   readonly sinking: number;
   /** Radians of roll to the right, compared with the floor below. */
@@ -175,10 +177,13 @@ export class Player {
   get flight(): FlightReadings | null {
     if (!this.gliding) return null;
     const inward = scale(outwardAt(this.angle), -1);
+    const bank = Math.atan2(-dot(inward, this.right), dot(inward, this.up));
+    const level = normalise(addScaled(this.forward, inward, -dot(this.forward, inward)));
     return {
       airspeed: length(this.velocity),
+      stallSpeed: stallSpeed(this.spec.spinRate, this.radius, dot(level, spinwardAt(this.angle)), bank),
       sinking: -dot(this.velocity, inward),
-      bank: Math.atan2(-dot(inward, this.right), dot(inward, this.up)),
+      bank,
       stalled: coefficients(airflowOver(this.attitude, this.velocity).angle).stalled > 0.5,
     };
   }

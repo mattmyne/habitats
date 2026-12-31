@@ -1,3 +1,4 @@
+import { AirspeedGauge } from './airspeedGauge';
 import { ClimbGauge, hardLanding } from './climbGauge';
 import { Compass } from './compass';
 import { axialDistance, earthGravity } from './physics/rotatingFrame';
@@ -76,6 +77,7 @@ export class Hud {
   private readonly airspeed = element('airspeed');
   private readonly sinkingLabel = element('sinkingLabel');
   private readonly sinking = element('sinking');
+  private readonly airspeedGauge = new AirspeedGauge(element('airspeedGauge'));
   private readonly climbGauge = new ClimbGauge(element('climbGauge'));
   private readonly bank = element('bank');
   private readonly sidewaysRow = element('sidewaysRow');
@@ -154,6 +156,7 @@ export class Hud {
 
     const { flight } = player;
     this.flightRows.style.display = flight ? '' : 'none';
+    this.airspeedGauge.update(flight, dt);
     this.climbGauge.update(flight ? -flight.sinking : null, dt);
     if (flight) {
       this.airspeed.textContent = `${flight.airspeed.toFixed(1)} m/s`;

@@ -72,6 +72,25 @@ export const coefficients = (angle: number): { lift: number; drag: number; stall
   return { lift, drag, stalled };
 };
 
+/** The most lift the wing can give, found by trying angles up to the full stall. */
+export const maxLift = Math.max(...Array.from({ length: 200 }, (_, i) => coefficients((glider.stallTo * i) / 199).lift));
+
+/**
+ * The slowest airspeed, in m/s, that can hold the glider at its present distance from the axis.
+ * `spinwardShare` is how much of its heading is spinward, from -1 to 1. The pilot's weight in level flight
+ * is (spinRate * radius + spinwardShare * speed)^2 / radius, and the wing's most lift grows as the speed
+ * squared. This is where they are equal. It is infinite where the wing can never keep up.
+ */
+export const stallSpeed = (spinRate: number, radius: number, spinwardShare: number, bank: number): number => {
+  // Only the part of the lift that points up holds the glider there. The limit keeps knife-edge flight finite.
+  const upright = Math.max(0.15, Math.abs(Math.cos(bank)));
+  const push = (0.5 * airDensity * glider.wingArea * maxLift * upright) / glider.mass;
+  const margin = Math.sqrt(push * radius) - spinwardShare;
+  const carried = spinRate * radius;
+  if (carried === 0) return 0;
+  return margin > 0 ? carried / margin : Infinity;
+};
+
 /** Acceleration of glider and pilot from the air, with the wing partly or fully open. */
 export const gliderAcceleration = (attitude: Attitude, velocity: Vec3, opening: number): Vec3 => {
   const { speed, angle } = airflowOver(attitude, velocity);

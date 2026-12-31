@@ -24,7 +24,14 @@ when you face fore the habitat turns anticlockwise, with spinward on your right.
 anywhere, so fore and aft are only a convention. If you float past the axis, SPIN and ASP change sides, because the floor that was above you is now
 the one below. They change about 10 cm past it, so that they do not flicker when you float at the centre.
 
-While you are gliding, a gauge to the right of the centre shows your vertical speed. A green bar grows upwards
+While you are gliding, a gauge to the left of the centre shows your airspeed. The red marker on it is the stall
+speed: the slowest you can fly and still hold your height. It moves, because it depends on how much lift you need. It
+is higher flying spinward than antispinward, higher near the floor and higher in a banked turn. The bar turns
+amber within 15% of the marker, and red, with a white marker, below it or if the wing stalls. Raising the nose sharply can stall the wing
+well above the marker, as in any aircraft. A triangle above the bar means that you are flying faster than 25 m/s,
+the top of the gauge.
+
+A gauge to the right of the centre shows your vertical speed. A green bar grows upwards
 when you climb, and an amber one downwards when you sink. It turns red above 5.5 m/s, which would make a hard
 landing. The scale is stretched near the middle, so that a gentle glide still shows. The exact figure is with the
 other readings.
@@ -119,6 +126,7 @@ outside, and the exact formula for where a dropped ball lands.
 | `src/physics/glider.ts` | The glider's lift, drag, stall and steering |
 | `src/layout.ts` | Floor zones, furniture, trees, windows and ladder, for any radius, length and spin |
 | `src/compass.ts` | The compass at the top of the screen |
+| `src/airspeedGauge.ts` | The glider's airspeed gauge, with its stall marker |
 | `src/climbGauge.ts` | The glider's vertical speed gauge |
 | `src/settingsPanel.ts` | The radius, length and spin controls |
 | `src/random.ts` | Repeatable random numbers for textures, sky and trees |

@@ -54,22 +54,38 @@ dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 #compassStrip .fore { color: var(--ink); }
 #compassStrip .aft { color: var(--aft); }
 #compassStrip .tick { width: 1px; height: 8px; background: var(--quiet); }
-#climbGauge {
+.gauge {
   --shade: var(--ink);
-  position: absolute; left: calc(50% + min(300px, 25vw)); top: 50%; transform: translateY(-50%);
+  position: absolute; top: 50%; transform: translateY(-50%);
   padding: 12px 10px 12px 8px; background: var(--panel); border-radius: 6px;
 }
-#climbGauge[data-climb="climbing"] { --shade: var(--lighter); }
-#climbGauge[data-climb="sinking"] { --shade: var(--amber); }
-#climbGauge[data-climb="fast"] { --shade: var(--heavier); }
-#climbGauge .scale { position: relative; width: 40px; height: 180px; }
-#climbGauge .bar { position: absolute; right: 0; width: 14px; background: var(--shade); }
-#climbGauge span {
+.gauge .scale { position: relative; width: 40px; height: 180px; }
+.gauge .bar { position: absolute; right: 0; width: 14px; background: var(--shade); }
+.gauge span {
   position: absolute; right: 0; width: 100%; height: 0; padding-right: 20px; line-height: 0;
   text-align: right; font-size: 11px; color: var(--quiet);
 }
-#climbGauge span::after { content: ""; position: absolute; right: 0; top: 0; width: 14px; border-top: 1px solid var(--line); }
+.gauge span::after { content: ""; position: absolute; right: 0; top: 0; width: 14px; border-top: 1px solid var(--line); }
+#climbGauge { left: calc(50% + min(300px, 25vw)); }
+#climbGauge[data-climb="climbing"] { --shade: var(--lighter); }
+#climbGauge[data-climb="sinking"] { --shade: var(--amber); }
+#climbGauge[data-climb="fast"] { --shade: var(--heavier); }
 #climbGauge .zero::after { width: 18px; margin-top: -1px; border-top: 2px solid var(--ink); }
+/* Kept clear of the readings and the inset on the left. */
+#airspeedGauge { right: calc(50% + min(300px, 50vw - 365px)); }
+#airspeedGauge[data-margin="thin"] { --shade: var(--amber); }
+#airspeedGauge[data-margin="stall"] { --shade: var(--heavier); }
+#airspeedGauge .bar { bottom: 0; }
+#airspeedGauge .beyond {
+  position: absolute; right: 1px; bottom: calc(100% + 2px);
+  border: 6px solid transparent; border-top-width: 0; border-bottom: 7px solid var(--shade);
+}
+/* A line across the bar at the stall speed. */
+#airspeedGauge .stall {
+  position: absolute; right: -4px; width: 22px; height: 3px; margin-bottom: -1px;
+  background: var(--heavier); box-shadow: 0 0 0 1px rgb(20 24 26 / 80%);
+}
+#airspeedGauge[data-margin="stall"] .stall { background: var(--ink); }
 #message {
   position: absolute; left: 50%; top: max(14%, 64px); transform: translateX(-50%); width: max-content;
   max-width: min(46ch, calc(100vw - 600px)); padding: 10px 16px; background: var(--panel); border-radius: 6px;
@@ -126,4 +142,5 @@ kbd {
   display: inline-block; min-width: 22px; padding: 0 5px; margin-right: 3px; text-align: center;
   font: inherit; font-size: 13px; border: 1px solid var(--line); border-radius: 4px;
 }
+@media (max-width: 1150px) { #airspeedGauge { right: auto; left: calc(75% + 66px); } }
 @media (max-width: 860px) { .card { grid-template-columns: 1fr; max-width: 560px; } #message { top: 260px; max-width: calc(100vw - 32px); } #compass { left: 288px; right: 16px; width: auto; transform: none; } }
