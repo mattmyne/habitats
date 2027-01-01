@@ -1,9 +1,17 @@
-/** Keyboard and mouse. Falls back to dragging if the browser refuses to capture the mouse. */
+/** How much nearer or further one notch of the mouse wheel moves the outside view. */
+export const wheelStep = 1.08;
+
+/**
+ * Keyboard and mouse, and the same things done by touch (see `TouchControls`). Falls back to dragging if the
+ * browser refuses to capture the mouse.
+ */
 export type Aim = 'none' | 'throw' | 'drop';
 
 export class Input {
   readonly held = new Set<string>();
   menuOpen = true;
+  /** How far the touch stick is pushed, each from -1 to 1. */
+  stick = { forward: 0, strafe: 0 };
   /** False when the browser refused to capture the mouse, so dragging turns the view instead. */
   captured = true;
   private entering = false;
@@ -30,6 +38,11 @@ export class Input {
     surface.addEventListener('contextmenu', (event) => event.preventDefault());
     surface.addEventListener('mousedown', (event) => {
       if (this.menuOpen) return;
+      if (this.captured && !document.pointerLockElement) {
+        // The player entered by touch and has now picked up a mouse.
+        this.capture().catch(() => { this.captured = false; });
+        return;
+      }
       if (!this.captured && (event.button === 0)) this.dragging = true;
       else if (event.button === 0) this.mouseThrow = true;
       if (event.button === 2) this.mouseDrop = true;
@@ -52,8 +65,14 @@ export class Input {
     });
   }
 
-  async enter(): Promise<void> {
+  /** Closes the menu. Touch does not need the mouse to be captured. */
+  async enter(byTouch: boolean): Promise<void> {
     if (this.entering) return;
+    if (byTouch) {
+      this.captured = true;
+      this.setMenu(false);
+      return;
+    }
     this.entering = true;
     try {
       await this.capture();
@@ -65,6 +84,24 @@ export class Input {
     this.entering = false;
     this.setMenu(false);
   }
+
+  openMenu(): void { this.setMenu(true); }
+
+  /** As if a key had been pressed, held or let go. */
+  press(code: string): void { this.pressed.add(code); }
+  hold(code: string, down: boolean): void {
+    if (down) this.held.add(code);
+    else this.held.delete(code);
+  }
+
+  /** Turns the view by these angles, in radians. */
+  look(yaw: number, pitch: number): void {
+    this.yaw += yaw;
+    this.pitch += pitch;
+  }
+
+  /** Makes the outside view this many times further away. */
+  zoom(ratio: number): void { this.wheel += Math.log(ratio) / Math.log(wheelStep); }
 
   private async capture(): Promise<void> {
     try {
@@ -107,6 +144,7 @@ export class Input {
 
   private releaseAll(): void {
     this.held.clear();
+    this.stick = { forward: 0, strafe: 0 };
     this.pressed.clear();
     this.mouseThrow = false;
     this.mouseDrop = false;

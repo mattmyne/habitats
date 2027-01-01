@@ -5,7 +5,7 @@ to floor, 24 m long, turning at 9.46 rpm to give 1 g at the floor. The opening s
 the radius, from 10 to 250 m, the length, from 24 to 300 m, and the spin. The extra length is lawn with
 trees, beyond the garden and the store.
 
-**Try it at https://mattmyne.github.io/habitats/**. You need a computer with a keyboard and mouse.
+**Try it at https://mattmyne.github.io/habitats/**. It works on computers, and on phones and tablets by touch.
 
 ## Running it
 
@@ -20,6 +20,12 @@ version for a web server in `dist`.
 Each push to `main` runs the tests and, if they pass, publishes the page (`.github/workflows/publish.yml`).
 
 The controls are listed on the opening screen; press Esc to see them again.
+
+On a phone or tablet, touch controls appear: a stick under the left thumb to walk, climb and steer the glider,
+buttons on the right, and dragging anywhere else to look round. The buttons change with what you can do: Jump and
+Walk on the floor, Push off and Let go on the ladder, Jet and Glider in the air. The ••• button has the ladder top, the
+outside view (pinch to move it nearer or further), other balls and slow motion, and ☰ pauses. Phones show fewer readings and
+no inset view. On a computer with a touch screen, the controls follow whichever of touch and mouse you used last.
 
 The compass at the top shows which way you are facing: spinward (SPIN) in red, antispinward (ASP) in
 green, and the two ends of the axis, FORE in white and AFT in light blue. Red is a warning that moving
@@ -129,6 +135,8 @@ outside, and the exact formula for where a dropped ball lands.
 | `src/settingsPanel.ts` | The radius, length and spin controls |
 | `src/random.ts` | Repeatable random numbers for textures, sky and trees |
 | `src/view/` | Station model, textures, sky, glider, path lines and ball markers |
+| `src/input.ts` | Keyboard and mouse |
+| `src/touchControls.ts`, `src/touchMode.ts` | The touch controls, and when to show them |
 | `src/start.ts` | Checks that the browser can run the simulator, then loads it |
 | `src/main.ts` | Cameras, controls and the main loop |
 | `tests/` | Physics tests |

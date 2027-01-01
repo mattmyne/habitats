@@ -8,8 +8,10 @@ import {
 } from './physics/vec3';
 import { World } from './physics/world';
 import { Hud, describeCollision, describeLanding, describeTouchdown } from './hud';
-import { Input, type Aim } from './input';
+import { Input, wheelStep, type Aim } from './input';
 import { SettingsPanel } from './settingsPanel';
+import { nextPace, TouchControls } from './touchControls';
+import { isTouchDevice, usingTouch } from './touchMode';
 import { BallMarkers, type MarkedBall, type Rect } from './view/ballMarkers';
 import { GliderModel } from './view/gliderModel';
 import { PathLine } from './view/pathLine';
@@ -18,7 +20,6 @@ import { buildStation, disposeStation } from './view/station';
 
 const canvas = document.getElementById('view') as HTMLCanvasElement;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.shadowMap.autoUpdate = false;
@@ -58,7 +59,21 @@ const input = new Input(canvas, (open) => {
     hud.say('This browser will not capture the mouse. Drag to look round, and hold G to throw.');
   }
 });
-document.getElementById('enter')!.addEventListener('click', () => void input.enter());
+const touchControls = new TouchControls(document.getElementById('touch')!, input);
+
+/** Hides the browser's bars and turns the picture sideways, where the phone allows it. */
+const fillScreen = async (): Promise<void> => {
+  try {
+    await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+    await (screen.orientation as unknown as { lock(way: string): Promise<void> }).lock('landscape');
+  } catch {
+    // Some browsers refuse either, and the simulator works without.
+  }
+};
+document.getElementById('enter')!.addEventListener('click', () => {
+  if (usingTouch() && isTouchDevice() && !document.fullscreenElement) void fillScreen();
+  void input.enter(usingTouch());
+});
 
 // --- Balls and the lines that show their paths ---
 
@@ -193,9 +208,10 @@ const readControls = (dt: number): PlayerInput => {
   const look = input.takeLook();
   player.turn(look.yaw, look.pitch);
   if (outsideIsMain && look.wheel) {
-    outsideDistance = Math.min(14, Math.max(3.5, outsideDistance * 1.08 ** look.wheel));
+    outsideDistance = Math.min(14, Math.max(3.5, outsideDistance * wheelStep ** look.wheel));
   }
   for (let i = 0; i < paces.length; i++) if (input.take(`Digit${i + 1}`)) pace = i;
+  if (input.take(nextPace)) pace = (pace + 1) % paces.length;
   if (input.take('KeyB')) ballIndex = (ballIndex + 1) % ballTypes.length;
   if (input.take('KeyV')) outsideIsMain = !outsideIsMain;
   if (input.take('KeyT')) slow = !slow;
@@ -232,8 +248,8 @@ const readControls = (dt: number): PlayerInput => {
 
   const faster = input.held.has('ShiftLeft') || input.held.has('ShiftRight');
   return {
-    forward: input.axis(['KeyW', 'ArrowUp'], ['KeyS', 'ArrowDown']),
-    strafe: input.axis(['KeyD', 'ArrowRight'], ['KeyA', 'ArrowLeft']),
+    forward: input.axis(['KeyW', 'ArrowUp'], ['KeyS', 'ArrowDown']) || input.stick.forward,
+    strafe: input.axis(['KeyD', 'ArrowRight'], ['KeyA', 'ArrowLeft']) || input.stick.strafe,
     speed: paces[Math.min(paces.length - 1, pace + (faster ? 1 : 0))].speed,
     jump: input.take('Space'),
     grab: input.take('KeyE'),
@@ -330,9 +346,16 @@ const placeCameras = (dt: number): void => {
 const figureMaterials = (): THREE.Material[] => station.playerFigure.children
   .map((child) => (child as THREE.Mesh).material as THREE.Material);
 
+/** The angle from top to bottom of a view, in degrees, widened if the screen is so narrow that it shows too little. */
+const fieldOfView = (usual: number, leastAcross: number, aspect: number): number => {
+  const across = Math.tan(THREE.MathUtils.degToRad(leastAcross) / 2);
+  return Math.max(usual, 2 * THREE.MathUtils.radToDeg(Math.atan(across / aspect)));
+};
+
 const draw = (outside: boolean, rect: Rect): void => {
   const camera = outside ? outsideCamera : insideCamera;
   camera.aspect = rect.width / rect.height;
+  camera.fov = outside ? fieldOfView(30, 28, camera.aspect) : fieldOfView(78, 56, camera.aspect);
   camera.updateProjectionMatrix();
   station.nearEndWall.visible = !outside;
   for (const material of figureMaterials()) {
@@ -349,17 +372,27 @@ const draw = (outside: boolean, rect: Rect): void => {
   renderer.render(scene, camera);
 };
 
-const layoutViews = (): { main: Rect; inset: Rect } => {
+/** The inset is left out on phones, where there is no room for it. */
+const layoutViews = (): { main: Rect; inset: Rect | null } => {
   const width = window.innerWidth;
   const height = window.innerHeight;
+  const main = { left: 0, top: 0, width, height };
+  if (usingTouch()) {
+    if (Math.min(width, height) < 600) return { main, inset: null };
+    // The stick is at the bottom left, so the inset goes at the top right, below the buttons there.
+    const size = Math.round(Math.min(height * 0.24, width * 0.28));
+    return { main, inset: { left: width - size - 16, top: 96, width: size, height: size } };
+  }
   const size = Math.round(Math.min(height * 0.36, width * 0.3));
   return {
-    main: { left: 0, top: 0, width, height },
+    main,
     inset: { left: 16, top: height - size - 16, width: size, height: size },
   };
 };
 
 const resize = (): void => {
+  // Phones have more pixels than they can draw quickly, too small to see.
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, usingTouch() ? 1.5 : 2));
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   markers.resize(window.innerWidth, window.innerHeight, renderer.getPixelRatio());
 };
@@ -391,13 +424,22 @@ const frame = (realDt: number): void => {
     paces[pace].name, ballTypes[ballIndex].name, ...(slow ? ['Slow motion'] : []),
     ...(world.player.gliding ? ['Gliding'] : []),
   ].join('  ·  ');
-  hud.update(world, realDt, { status, aim: aimingFor, throwSpeed: throwSpeed() });
+  const touch = usingTouch();
+  hud.update(world, realDt, { status, aim: aimingFor, throwSpeed: throwSpeed(), touch });
+  if (touch) {
+    const { player } = world;
+    touchControls.update({
+      mode: player.mode, gliding: player.gliding, nearLadder: player.nearLadder(), pace: paces[pace].name,
+      height: layout.habitat.radius - player.radius - body.centreHeight,
+    }, { ball: ballTypes[ballIndex].name, outside: outsideIsMain, slow, markers: markersOn, path: tracksOn });
+  }
 
   const { main, inset } = layoutViews();
   hud.placeInset(inset, outsideIsMain);
   renderer.shadowMap.needsUpdate = true;
   draw(outsideIsMain, main);
   markBalls(outsideIsMain, main, false);
+  if (!inset) return;
   draw(!outsideIsMain, inset);
   markBalls(!outsideIsMain, inset, true);
 };

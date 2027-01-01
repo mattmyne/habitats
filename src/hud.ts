@@ -106,19 +106,23 @@ export class Hud {
     element('enter').textContent = started ? 'Continue' : 'Enter';
   }
 
-  placeInset(rect: { left: number; top: number; width: number; height: number }, outsideIsMain: boolean): void {
+  /** `rect` is null when there is no inset. */
+  placeInset(rect: { left: number; top: number; width: number; height: number } | null, outsideIsMain: boolean): void {
     const { style } = this.insetFrame;
-    style.left = `${rect.left}px`;
-    style.top = `${rect.top}px`;
-    style.width = `${rect.width}px`;
-    style.height = `${rect.height}px`;
+    style.display = rect ? '' : 'none';
+    if (rect) {
+      style.left = `${rect.left}px`;
+      style.top = `${rect.top}px`;
+      style.width = `${rect.width}px`;
+      style.height = `${rect.height}px`;
+    }
     this.insetLabel.textContent = outsideIsMain ? 'Inside, turning with you' : 'Outside, not turning';
     this.crosshair.style.display = outsideIsMain ? 'none' : '';
     this.compassFrame.style.display = outsideIsMain ? 'none' : '';
   }
 
   update(world: World, dt: number, extra: {
-    status: string; aim: 'none' | 'throw' | 'drop'; throwSpeed: number;
+    status: string; aim: 'none' | 'throw' | 'drop'; throwSpeed: number; touch: boolean;
   }): void {
     const { player, spec } = world;
     const load = player.load.vertical;
@@ -169,15 +173,19 @@ export class Hud {
     this.sidewaysRow.style.visibility = Math.abs(push) > 0.05 ? 'visible' : 'hidden';
     this.sideways.textContent = `${Math.abs(push / earthGravity).toFixed(2)} g ${direction(push)}`;
 
+    // The touch buttons say what they do, so only flying needs explaining there.
+    const { touch } = extra;
     const prompts: string[] = [];
-    if (player.mode === 'ladder') prompts.push('W / S to climb, E to let go, Space to push off');
-    else if (player.nearLadder()) prompts.push('E to hold the ladder');
+    if (!touch && (player.mode === 'ladder')) prompts.push('W / S to climb, E to let go, Space to push off');
+    else if (!touch && player.nearLadder()) prompts.push('E to hold the ladder');
     // An ordinary jump does not reach 2 m, so this shows only when there is time to use it.
     const height = spec.radius - r - body.centreHeight;
-    if ((player.mode === 'air') && !player.gliding && (height > 2)) prompts.push('H to open the glider');
-    if (flight?.stalled) prompts.push('Stalling: W to lower the nose');
-    else if (flight && (r < spec.radius * 0.4)) prompts.push('Hold W to dive: there is little weight here to bring you down');
-    else if (flight && (height < 8)) prompts.push('Hold S just above the floor to slow down and land');
+    if (!touch && (player.mode === 'air') && !player.gliding && (height > 2)) prompts.push('H to open the glider');
+    if (flight?.stalled) prompts.push(touch ? 'Stalling: push the stick forwards' : 'Stalling: W to lower the nose');
+    else if (flight && (r < spec.radius * 0.4)) {
+      prompts.push(`${touch ? 'Push the stick forwards' : 'Hold W'} to dive: there is little weight here to bring you down`);
+    }
+    else if (flight && (height < 8)) prompts.push(`${touch ? 'Pull the stick back' : 'Hold S'} just above the floor to slow down and land`);
     this.prompt.textContent = prompts.join('  ·  ');
     this.status.textContent = extra.status;
     this.aiming.classList.toggle('shown', extra.aim !== 'none');

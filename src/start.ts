@@ -1,3 +1,5 @@
+import { watchForTouch } from './touchMode';
+
 /** Checks that the browser can run the simulator, then loads it. */
 const enter = document.getElementById('enter') as HTMLButtonElement;
 const notice = document.getElementById('notice')!;
@@ -12,9 +14,6 @@ const start = async (): Promise<void> => {
     giveUp('This browser cannot show 3D graphics (WebGL 2). Try another browser, or turn on hardware acceleration in its settings.');
     return;
   }
-  if (!window.matchMedia('(any-pointer: fine)').matches) {
-    notice.textContent = 'You need a keyboard and mouse to move about, so this does not work on a phone or tablet.';
-  }
   try {
     await import('./main');
   } catch (error) {
@@ -25,4 +24,5 @@ const start = async (): Promise<void> => {
   enter.textContent = 'Enter';
   enter.disabled = false;
 };
+watchForTouch();
 void start();
