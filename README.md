@@ -1,4 +1,4 @@
-# Rotating habitat
+# Rotating space habitat
 
 A walk-in simulator of a rotating space habitat. It starts as a small test station: 10 m from axis
 to floor, 24 m long, turning at 9.46 rpm to give 1 g at the floor. The opening screen lets you change
