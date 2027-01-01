@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { makeRandom } from '../random';
 
-/** Stars and a planet. They do not turn: it is the habitat that spins. */
+/** Stars and a planet. The group is turned as a whole, and the sunlight on the planet turns with it. */
 export const buildSky = (): THREE.Group => {
   const group = new THREE.Group();
   const random = makeRandom(42);
@@ -60,7 +60,7 @@ export const buildSky = (): THREE.Group => {
           vec3 ground = mix(vec3(0.10, 0.22, 0.07), vec3(0.42, 0.32, 0.17), smoothstep(0.4, 0.65, fbm(vLocal * 6.0)));
           vec3 colour = mix(vec3(0.015, 0.07, 0.20), ground, land);
           colour = mix(colour, vec3(0.85), cloud * 0.85);
-          float day = smoothstep(-0.12, 0.35, dot(n, sun));
+          float day = smoothstep(-0.12, 0.35, dot(normalize(vLocal), sun));
           vec3 toEye = normalize(cameraPosition - vWorld);
           float rim = pow(1.0 - max(dot(n, toEye), 0.0), 3.0);
           gl_FragColor = vec4(colour * (0.01 + day) + vec3(0.25, 0.5, 1.0) * rim * day * 0.9, 1.0);

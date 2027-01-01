@@ -405,7 +405,9 @@ export const buildStation = (layout: Layout): Station => {
     const size = radius / 10;
     light.shadow.camera.near = Math.min(3, 0.3 * size);
     light.shadow.camera.far = 20 * size;
-    light.shadow.bias = -0.002 / size;
+    // Allows for error of about 1.5 cm at the floor of a 10 m habitat, and in proportion in others. Any more
+    // and a shadow would visibly stop short of the foot of whatever casts it.
+    light.shadow.bias = -0.00015 * light.shadow.camera.near / size;
     light.shadow.normalBias = 0.02 * size;
     light.shadow.radius = 3;
   }

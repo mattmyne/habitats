@@ -30,27 +30,28 @@ renderer.shadowMap.autoUpdate = false;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.autoClear = false;
 
-// The scene itself does not rotate. The station turns inside it, carrying the player's camera.
+// The habitat is drawn standing still, and everything outside turns the other way round it. It looks the
+// same. But shadows are worked out on a grid that cannot turn, so their edges would creep if the habitat did.
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x020306);
-const sky = buildSky();
-scene.add(sky, new THREE.AmbientLight(0xdfe8f2, 0.85));
-/** Everything that turns with the habitat: the station, and what moves about inside it. */
-const turning = new THREE.Group();
-scene.add(turning);
+/** Everything that does not turn with the habitat: the sky, and the outside view. */
+const space = new THREE.Group();
+space.add(buildSky());
+scene.add(space, new THREE.AmbientLight(0xdfe8f2, 0.85));
 const gliderModel = new GliderModel();
-turning.add(gliderModel.object);
+scene.add(gliderModel.object);
 
 const insideCamera = new THREE.PerspectiveCamera(78, 1, 0.1, 20000);
-turning.add(insideCamera);
+scene.add(insideCamera);
 const outsideCamera = new THREE.PerspectiveCamera(30, 1, 1, 20000);
+space.add(outsideCamera);
 /** Compared with the radius of the habitat. */
 let outsideDistance = 5.6;
 
 // These are replaced when the radius or spin is changed.
 let layout = makeLayout(defaultSettings);
 let station = buildStation(layout);
-turning.add(station.group);
+scene.add(station.group);
 let world = new World(layout.habitat, layout.surroundings);
 world.player.placeOnFloor(layout.startPlace.angle, layout.startPlace.z);
 
@@ -127,8 +128,8 @@ const hereTrack = new PathLine(maxTrackSegments, {
 const outsideTrack = new PathLine(maxTrackSegments, {
   colour: outsideColour, groundColour: outsideGroundColour, width: 3,
 });
-turning.add(hereTrack.object);
-scene.add(outsideTrack.object);
+scene.add(hereTrack.object);
+space.add(outsideTrack.object);
 /** The ball being tracked, until it stops. */
 let trackedBall: Ball | null = null;
 
@@ -160,7 +161,7 @@ const showBalls = (): void => {
       ballMesh = new THREE.Mesh(look.geometry, look.material);
       ballMesh.castShadow = true;
       ballMesh.receiveShadow = true;
-      turning.add(ballMesh);
+      scene.add(ballMesh);
       ballMeshes.set(ball, ballMesh);
     }
     ballMesh.position.copy(ball.position);
@@ -180,8 +181,7 @@ const markBalls = (outside: boolean, rect: Rect, small: boolean): void => {
   // The inset is too small to mark every ball in it.
   const marked = (small && latest) ? [latest] : world.balls;
   markers.draw(marked.map((ball): MarkedBall => ({
-    seen: new THREE.Vector3().copy(ball.position)
-      .applyMatrix4(turning.matrixWorld).applyMatrix4(camera.matrixWorldInverse),
+    seen: new THREE.Vector3().copy(ball.position).applyMatrix4(camera.matrixWorldInverse),
     radius: ball.type.radius,
     colour: ball.type.colour,
     moving: !ball.asleep,
@@ -191,7 +191,7 @@ const markBalls = (outside: boolean, rect: Rect, small: boolean): void => {
 };
 
 const predictedLine = new PathLine(720, { colour: insideColour, width: 4 });
-turning.add(predictedLine.object);
+scene.add(predictedLine.object);
 
 // --- Controls ---
 
@@ -398,7 +398,10 @@ const placeCameras = (dt: number): void => {
   // Looks at the middle of the test station if there is nothing beyond it, or else further out.
   const target = layout.habitat.length / 2 - 12;
   outsideCamera.position.set(0.5 * radius, 0.4 * radius, target + outsideDistance * radius);
-  outsideCamera.lookAt(0, 0, target);
+  // Not the camera's own lookAt, which would keep it upright compared with the habitat.
+  outsideCamera.quaternion.setFromRotationMatrix(new THREE.Matrix4().lookAt(
+    outsideCamera.position, new THREE.Vector3(0, 0, target), outsideCamera.up,
+  ));
 };
 
 /** The player's own body is not drawn in the inside view, but still casts a shadow there. */
@@ -483,7 +486,7 @@ const frame = (realDt: number): void => {
   }, input.menuOpen);
   showBalls();
   showPrediction();
-  turning.rotation.z = world.turned;
+  space.rotation.z = -world.turned;
 
   const status = [
     paces[pace].name, ballTypes[ballIndex].name, ...(slow ? ['Slow motion'] : []),
@@ -520,7 +523,7 @@ const rebuild = (settings: HabitatSettings): void => {
   station.group.removeFromParent();
   layout = makeLayout(settings);
   station = buildStation(layout);
-  turning.add(station.group);
+  scene.add(station.group);
   world = new World(layout.habitat, layout.surroundings);
   world.player.placeOnFloor(layout.startPlace.angle, layout.startPlace.z);
   startTrack(null);
