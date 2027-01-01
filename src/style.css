@@ -224,10 +224,13 @@ kbd {
   .touch .card { padding: 16px 18px; gap: 20px; font-size: 14px; }
 }
 @media (min-width: 640px) and (max-width: 860px) { .touch .card { grid-template-columns: 1fr 1fr; max-width: none; } }
-/* Held upright, there is no room beside the readings for the compass. */
+/* Held upright, there is no room beside the readings for the compass, so it goes above them. */
 @media (max-width: 560px) {
-  .touch #compass { top: 110px; width: min(320px, calc(100vw - 24px)); }
-  .touch #message { top: 160px; width: max-content; max-width: calc(100vw - 32px); }
+  .touch { --below-compass: calc(max(12px, env(safe-area-inset-top)) + 48px); }
+  .touch #compass { width: calc(100vw - 24px); }
+  .touch #readout, .touch #touch .corner { top: var(--below-compass); }
+  .touch #touch .list { top: calc(var(--below-compass) + 54px); }
+  .touch #message { top: calc(var(--below-compass) + 106px); width: max-content; max-width: calc(100vw - 32px); }
   .touch #prompt { bottom: 250px; max-width: calc(100vw - 32px); }
   .touch #tools { bottom: 300px; }
 }
