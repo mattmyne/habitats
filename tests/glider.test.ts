@@ -160,12 +160,20 @@ describe('glider in the habitat', () => {
     expect(Math.abs(player.flight!.bank)).toBeLessThan(0.3);
   });
 
-  it('takes the place of the wings, and folds when the player takes hold of the ladder', () => {
-    const player = flying(100, -1);
-    player.step({ ...idleInput, wings: true }, 1 / 240);
-    expect([player.gliding, player.wingsOpen]).toEqual([false, true]);
-    player.step({ ...idleInput, glider: true }, 1 / 240);
-    expect([player.gliding, player.wingsOpen]).toEqual([true, false]);
+  it('opens once for each key press, however many steps it is split into', () => {
+    const world = new World(habitat, emptySurroundings);
+    world.player.mode = 'air';
+    world.player.position = pointAt(100, 0, 0);
+    world.advance(1 / 60, { ...idleInput, glider: true });
+    expect(world.player.gliding).toBe(true);
+    world.advance(1 / 60, { ...idleInput, glider: true });
+    expect(world.player.gliding).toBe(false);
+  });
+
+  it('folds on landing, and when the player takes hold of the ladder', () => {
+    const player = flying(3, -1);
+    flyFor(player, 60);
+    expect([player.mode, player.gliding, player.touchdown!.onGlider]).toEqual(['ground', false, true]);
 
     const climber = new Player(habitat, layout.surroundings);
     climber.goToLadderTop();

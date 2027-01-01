@@ -58,13 +58,11 @@ other readings.
   distance from you, or an arrow towards it if it is out of view and still moving. M hides the markers.
 - **Climb the ladder** (or press L to go straight to the top) and watch the sideways push in the readings. Let go at the axis and you float.
   Throwing a steel ball there pushes you slowly the other way.
-- **Float down on the wings.** At the top of the ladder, look to one side, push off with Space, then
-  press X. (If you push off along the axis instead, you stay on it and never come down.) Without wings
-  you reach the floor at about 8 m/s, nearly all of it sideways, because the floor is moving and you
-  are not. The wings let the air carry you round, which halves that. A sideways landing is soft,
+- **Jump from the top of the ladder.** Press L, which faces you across the habitat, and push off with Space.
+  (If you push off along the axis instead, you stay on it and never come down.) At 10 m radius you reach the floor at about
+  8 m/s, nearly all of it sideways, because the floor is moving and you are not. A sideways landing is soft,
   because your legs have little downward speed to stop, and you weigh very little until the floor's
   grip brings you up to its speed. The danger is what you might slide into.
-
 - **Fly the glider.** Choose "224 m, for gliding", press L, push off with Space and press H. Hold W to
   dive until you are about 100 m up, then let go. The mouse or W and S lower and raise the nose, and A and D bank it
   to turn. The direction matters: flying antispinward near the floor you weigh about 0.6 g, fly at
@@ -84,8 +82,6 @@ Everything is calculated in the frame that turns with the habitat. There is no g
   and converts back (`freeFlight` in `src/physics/rotatingFrame.ts`). This is the exact solution for
   centrifugal plus Coriolis acceleration.
 - **Air** turns with the habitat, so drag depends on speed relative to the habitat.
-- **Wings** raise your drag area from 0.5 to 20 m². That slows your fall, and also brings you up to
-  the floor's speed. They open in 0.8 s and fold when you land or take hold of the ladder.
 - **The glider** has lift and drag that depend on the angle at which it meets the air, with a best
   glide of about 12 m forwards for each metre down in even gravity. Beyond about 18° the wing stalls: it
   loses lift and gains drag. It is based on a typical hang glider with a 14 m² wing, and the
@@ -112,8 +108,6 @@ outside, and the exact formula for where a dropped ball lands.
   angle when you let go of the controls. Only your body touches things, not the wing tips,
   which would hit the floor and furniture in the smallest habitats.
 - Only the trunks of the trees are solid.
-- The wings only add drag. They give no lift, so you cannot glide or steer with them, and they do
-  not touch furniture or walls.
 - Changing the radius, length or spin starts you again in a new habitat. You cannot feel it speed up or slow down.
 - The light from the tubes fades more slowly in larger habitats, so that the floor stays equally bright.
 - Landings and collisions never injure you or knock you over. You only get a message.
@@ -134,7 +128,7 @@ outside, and the exact formula for where a dropped ball lands.
 | `src/climbGauge.ts` | The glider's vertical speed gauge |
 | `src/settingsPanel.ts` | The radius, length and spin controls |
 | `src/random.ts` | Repeatable random numbers for textures, sky and trees |
-| `src/view/` | Station model, textures, sky, wings, glider, path lines and ball markers |
+| `src/view/` | Station model, textures, sky, glider, path lines and ball markers |
 | `src/start.ts` | Checks that the browser can run the simulator, then loads it |
 | `src/main.ts` | Cameras, controls and the main loop |
 | `tests/` | Physics tests |

@@ -52,9 +52,9 @@ const bodyDirection = (bearing: number): string => {
  * legs must stop it at once. Grip takes off the sideways speed more gradually.
  */
 export const describeTouchdown = (touchdown: Touchdown): string | null => {
-  const { down, sideways, bearing, onWings, fromHeight } = touchdown;
+  const { down, sideways, bearing, onGlider, fromHeight } = touchdown;
   const hard = down > hardLanding;
-  if (!hard && !onWings && (fromHeight < longFlight)) return null;
+  if (!hard && !onGlider && (fromHeight < longFlight)) return null;
   const sliding = sideways > slidingLanding;
   const kind = `${hard ? 'Hard' : 'Soft'} landing${sliding ? `, ${hard ? 'and' : 'but'} you are sliding` : ''}`;
   const across = sideways < 0.05 ? '' : ` and ${sideways.toFixed(1)} m/s ${bodyDirection(bearing)}`;
@@ -138,8 +138,7 @@ export class Hud {
       const inG = (radius: number): string => ((spec.spinRate ** 2 * radius) / earthGravity).toFixed(2);
       this.gradient.textContent = `${inG(feet)} / ${inG(Math.abs(r - (body.height - body.centreHeight)))} g`;
     } else {
-      this.gradient.textContent = player.gliding ? 'carried by the glider'
-        : player.wingsOpen ? 'slowed by the air' : 'in free fall';
+      this.gradient.textContent = player.gliding ? 'carried by the glider' : 'in free fall';
     }
 
     const spinward = player.spinwardFloorSpeed;
@@ -173,11 +172,9 @@ export class Hud {
     const prompts: string[] = [];
     if (player.mode === 'ladder') prompts.push('W / S to climb, E to let go, Space to push off');
     else if (player.nearLadder()) prompts.push('E to hold the ladder');
-    // An ordinary jump does not reach 2 m, so this shows only when there is time to use them.
+    // An ordinary jump does not reach 2 m, so this shows only when there is time to use it.
     const height = spec.radius - r - body.centreHeight;
-    if ((player.mode === 'air') && !player.wingsOpen && !player.gliding && (height > 2)) {
-      prompts.push('X to open the wings', 'H to open the glider');
-    }
+    if ((player.mode === 'air') && !player.gliding && (height > 2)) prompts.push('H to open the glider');
     if (flight?.stalled) prompts.push('Stalling: W to lower the nose');
     else if (flight && (r < spec.radius * 0.4)) prompts.push('Hold W to dive: there is little weight here to bring you down');
     else if (flight && (height < 8)) prompts.push('Hold S just above the floor to slow down and land');

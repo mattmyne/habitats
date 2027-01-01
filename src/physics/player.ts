@@ -25,10 +25,6 @@ export const body = {
   pushOffSpeed: 1.5,
   stepHeight: 0.3,
   airJetAcceleration: 1.5,
-  /** Drag area with the wings fully open, m^2: about 16 m^2 of cupped fabric. */
-  wingDragArea: 20,
-  /** Seconds to open or fold the wings. */
-  wingTime: 0.8,
 } as const;
 
 export interface PlayerInput {
@@ -41,14 +37,12 @@ export interface PlayerInput {
   jump: boolean;
   grab: boolean;
   jet: boolean;
-  /** Open the wings, or fold them if they are open. */
-  wings: boolean;
   /** Open the glider, or fold it if it is open. */
   glider: boolean;
 }
 
 export const idleInput: PlayerInput = {
-  forward: 0, strafe: 0, speed: 1.5, jump: false, grab: false, jet: false, wings: false, glider: false,
+  forward: 0, strafe: 0, speed: 1.5, jump: false, grab: false, jet: false, glider: false,
 };
 
 export type PlayerMode = 'ground' | 'air' | 'ladder';
@@ -68,8 +62,8 @@ export interface Touchdown {
   readonly sideways: number;
   /** Direction of the sideways speed: radians to the right of the way the player faces. */
   readonly bearing: number;
-  /** Whether the wings or the glider were open. */
-  readonly onWings: boolean;
+  /** Whether the glider was open. */
+  readonly onGlider: boolean;
   /** The furthest the feet were above the floor during the flight, in metres. */
   readonly fromHeight: number;
 }
@@ -117,11 +111,10 @@ export class Player {
   /** The last landing, and the hardest collision, since they were last read and cleared. */
   touchdown: Touchdown | null = null;
   collision: Collision | null = null;
-  /** Whether the wings are open or opening. They open only in the air. */
-  wingsOpen = false;
-  /** 0 when folded, 1 when fully open. */
-  wingOpening = 0;
-  /** Whether the glider is open or opening. `forward` and `up` are then its nose and the top of its wing. */
+  /**
+   * Whether the glider is open or opening. It opens only in the air. `forward` and `up` are then its nose
+   * and the top of its wing.
+   */
   gliding = false;
   /** 0 when folded, 1 when fully open. */
   gliderOpening = 0;
@@ -147,8 +140,6 @@ export class Player {
     this.up = scale(outwardAt(angle), -1);
     this.forward = spinwardAt(angle);
     this.pitch = 0;
-    this.wingsOpen = false;
-    this.wingOpening = 0;
     this.foldGlider();
     this.gliderOpening = 0;
     this.flightHeight = 0;
@@ -232,18 +223,12 @@ export class Player {
         this.grabLadder();
       }
     }
-    if (input.wings && (this.mode === 'air')) {
-      this.foldGlider();
-      this.wingsOpen = !this.wingsOpen;
-    }
     if (input.glider && (this.mode === 'air')) {
       if (this.gliding) this.foldGlider();
       else this.openGlider();
     }
     const unfolding = this.gliderOpening + ((this.gliding ? 1 : -1) * dt) / glider.openTime;
     this.gliderOpening = Math.min(1, Math.max(0, unfolding));
-    const opening = this.wingOpening + ((this.wingsOpen ? 1 : -1) * dt) / body.wingTime;
-    this.wingOpening = Math.min(1, Math.max(0, opening));
     if (this.mode === 'ground') this.walk(input, dt);
     else if (this.mode === 'ladder') this.climb(input, dt);
     else this.fly(input, dt);
@@ -309,7 +294,6 @@ export class Player {
 
   private fly(input: PlayerInput, dt: number): void {
     const { spec } = this;
-    const dragArea = body.dragArea + (body.wingDragArea - body.dragArea) * this.wingOpening;
     if (this.gliding) this.steerGlider(input, dt);
     const push = (v: Vec3): Vec3 => {
       if (this.gliding) {
@@ -317,7 +301,7 @@ export class Player {
         return input.jet ? addScaled(lifted, this.look, body.airJetAcceleration) : lifted;
       }
       // The air turns with the habitat, so this also brings the player up to the floor's speed.
-      const drag = scale(v, (-0.5 * airDensity * dragArea * length(v)) / body.mass);
+      const drag = scale(v, (-0.5 * airDensity * body.dragArea * length(v)) / body.mass);
       return input.jet ? addScaled(drag, this.look, body.airJetAcceleration) : drag;
     };
     // Falling freely, a person feels only the air (and the jet), not the rotation.
@@ -372,10 +356,9 @@ export class Player {
       // Grip during the impact takes off some of the sideways speed.
       if (slip > 1e-9) sliding = scale(sliding, Math.max(0, 1 - (body.footFriction * falling) / slip));
       this.touchdown = {
-        down: falling, sideways: slip, bearing, onWings: this.wingsOpen || this.gliding, fromHeight: this.flightHeight,
+        down: falling, sideways: slip, bearing, onGlider: this.gliding, fromHeight: this.flightHeight,
       };
       this.flightHeight = 0;
-      this.wingsOpen = false;
       this.foldGlider();
       this.position = pointAt(support - body.centreHeight, angle, this.position.z);
       this.velocity = sliding;
@@ -391,7 +374,6 @@ export class Player {
     this.pitch = 0;
     this.wingAngle = glider.restAngle;
     this.heldBank = 0;
-    this.wingsOpen = false;
     this.gliding = true;
   }
 
@@ -501,7 +483,6 @@ export class Player {
     this.up = scale(outward, -1);
     this.forward = vec(0, 0, -1);
     this.pitch = 0;
-    this.wingsOpen = false;
     this.foldGlider();
     this.flightHeight = 0;
     this.mode = 'ladder';

@@ -221,79 +221,35 @@ describe('player', () => {
   });
 });
 
-describe('wings', () => {
-  /** Leave the axis at 0.5 m/s and drift to the floor, opening the wings at a given distance from the axis. */
-  const descend = (openAt: number): Player => {
+describe('falling from the axis', () => {
+  it('lands mostly sideways, because the floor is moving and the player is not', () => {
+    // Compared with a separate integration of the same descent.
     const player = new Player(small, emptySurroundings);
     player.mode = 'air';
     player.position = zero;
     player.velocity = vec(0.5, 0, 0);
-    for (let i = 0; (i < 240 * 60) && (player.mode === 'air'); i++) {
-      const wings = !player.wingsOpen && (player.radius >= openAt);
-      player.step({ ...idleInput, wings }, dt);
-    }
+    for (let i = 0; (i < 240 * 60) && (player.mode === 'air'); i++) player.step(idleInput, dt);
     expect(player.mode).toBe('ground');
-    return player;
-  };
-
-  it('take off half the sideways speed of a landing from the axis', () => {
-    // Compared with a separate integration of the same descent.
-    const without = descend(Infinity).touchdown!;
-    expect(without.down).toBeCloseTo(0.8, 1);
-    expect(without.sideways).toBeCloseTo(7.9, 1);
-    const winged = descend(0).touchdown!;
-    expect(winged.down).toBeCloseTo(2.5, 1);
-    expect(winged.sideways).toBeCloseTo(4.1, 1);
-  });
-
-  it('work if opened by about 2 m above the floor, but not just before landing', () => {
-    for (const openAt of [0, 5, 7]) expect(descend(openAt).touchdown!.sideways).toBeLessThan(4.5);
-    expect(descend(8.9).touchdown!.sideways).toBeGreaterThan(6);
-  });
-
-  it('fold on landing, and stay folded on the ground', () => {
-    const player = descend(0);
-    expect(player.touchdown!.onWings).toBe(true);
-    expect(player.wingsOpen).toBe(false);
-    for (let i = 0; i < 240; i++) player.step({ ...idleInput, wings: i === 0 }, dt);
-    expect(player.wingsOpen).toBe(false);
-    expect(player.wingOpening).toBe(0);
-  });
-
-  it('fold when the player takes hold of the ladder', () => {
-    const player = new Player(habitat, surroundings);
-    player.mode = 'air';
-    player.position = vec(0, 0, 0.45);
-    player.step({ ...idleInput, wings: true }, dt);
-    expect(player.wingsOpen).toBe(true);
-    player.step({ ...idleInput, grab: true }, dt);
-    expect(player.mode).toBe('ladder');
-    expect(player.wingsOpen).toBe(false);
-  });
-
-  it('one key press toggles them once, however many steps it is split into', () => {
-    const world = new World(habitat, surroundings);
-    world.player.mode = 'air';
-    world.player.position = vec(0, 0, 0.45);
-    world.advance(1 / 60, { ...idleInput, wings: true });
-    expect(world.player.wingsOpen).toBe(true);
+    expect(player.touchdown!.down).toBeCloseTo(0.8, 1);
+    expect(player.touchdown!.sideways).toBeCloseTo(7.9, 1);
+    expect(player.touchdown!.onGlider).toBe(false);
   });
 });
 
 describe('landing and collision messages', () => {
-  const landing = { down: 1.4, sideways: 1, bearing: 0, onWings: false, fromHeight: 8 };
+  const landing = { down: 1.4, sideways: 1, bearing: 0, onGlider: false, fromHeight: 8 };
 
   it('judge a landing by its downward speed, and mention sliding separately', () => {
     expect(describeTouchdown({ ...landing, sideways: 8.5 }))
       .toBe('Soft landing, but you are sliding: 1.4 m/s downwards and 8.5 m/s forwards.');
-    expect(describeTouchdown({ ...landing, down: 2.5, sideways: 4.1, onWings: true }))
+    expect(describeTouchdown({ ...landing, down: 2.5, sideways: 4.1, onGlider: true }))
       .toBe('Soft landing: 2.5 m/s downwards and 4.1 m/s forwards.');
     expect(describeTouchdown({ ...landing, down: 6 }))
       .toBe('Hard landing: 6.0 m/s downwards and 1.0 m/s forwards.');
   });
 
   it('give the direction relative to the way the player faces', () => {
-    // Leaving the axis without wings, the player always lands moving antispinward.
+    // Leaving the axis, the player always lands moving antispinward.
     const land = (facing: Vec3): string => {
       const player = new Player(small, emptySurroundings);
       player.mode = 'air';

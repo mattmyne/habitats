@@ -15,7 +15,6 @@ import { GliderModel } from './view/gliderModel';
 import { PathLine } from './view/pathLine';
 import { buildSky } from './view/sky';
 import { buildStation, disposeStation } from './view/station';
-import { Wings } from './view/wings';
 
 const canvas = document.getElementById('view') as HTMLCanvasElement;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -34,8 +33,6 @@ scene.add(sky, new THREE.AmbientLight(0xdfe8f2, 0.85));
 /** Everything that turns with the habitat: the station, and what moves about inside it. */
 const turning = new THREE.Group();
 scene.add(turning);
-const wings = new Wings();
-turning.add(wings.object);
 const gliderModel = new GliderModel();
 turning.add(gliderModel.object);
 
@@ -224,9 +221,6 @@ const readControls = (dt: number): PlayerInput => {
     aimTime = 0;
   }
 
-  const wingsPressed = input.take('KeyX');
-  if (wingsPressed && (player.mode !== 'air')) hud.say('The wings open only in the air.');
-
   const gliderPressed = input.take('KeyH');
   if (gliderPressed && (player.mode !== 'air')) {
     hud.say('The glider opens only in the air. Press L to go to the top of the ladder, then Space to push off.');
@@ -244,7 +238,6 @@ const readControls = (dt: number): PlayerInput => {
     jump: input.take('Space'),
     grab: input.take('KeyE'),
     jet: input.held.has('KeyF'),
-    wings: wingsPressed,
     glider: gliderPressed,
   };
 };
@@ -312,9 +305,6 @@ const placeCameras = (dt: number): void => {
       new THREE.Vector3().copy(forward), new THREE.Vector3().copy(up), new THREE.Vector3().copy(cross(forward, up)),
     ));
   };
-  wings.object.position.copy(player.feet);
-  facing(wings.object, player.forward, player.up);
-  wings.setOpening(player.wingOpening);
   gliderModel.object.position.copy(player.position);
   facing(gliderModel.object, player.forward, player.up);
   gliderModel.setOpening(player.gliderOpening);
@@ -399,7 +389,7 @@ const frame = (realDt: number): void => {
 
   const status = [
     paces[pace].name, ballTypes[ballIndex].name, ...(slow ? ['Slow motion'] : []),
-    ...(world.player.wingsOpen ? ['Wings open'] : []), ...(world.player.gliding ? ['Gliding'] : []),
+    ...(world.player.gliding ? ['Gliding'] : []),
   ].join('  ·  ');
   hud.update(world, realDt, { status, aim: aimingFor, throwSpeed: throwSpeed() });
 
