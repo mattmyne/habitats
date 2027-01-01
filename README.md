@@ -69,12 +69,16 @@ other readings.
   8 m/s, nearly all of it sideways, because the floor is moving and you are not. A sideways landing is soft,
   because your legs have little downward speed to stop, and you weigh very little until the floor's
   grip brings you up to its speed. The danger is what you might slide into.
-- **Fly the glider.** Choose "224 m, for gliding", press L, push off with Space and press H. Hold W to
-  dive until you are about 100 m up, then let go. The mouse or W and S lower and raise the nose, and A and D bank it
-  to turn. The direction matters: flying antispinward near the floor you weigh about 0.6 g, fly at
+- **Fly the glider.** Choose "56 m, 1 g" for a quick flight, or "224 m, for gliding" for more room to turn. Press L,
+  push off with Space and press H. Hold W to dive until you are about halfway down, then let go. The mouse
+  or W and S lower and raise the nose, and A and D bank it to turn. The direction matters: at 224 m, flying antispinward near the floor you weigh about 0.6 g, fly at
   10 m/s and sink at 0.5 m/s, so a flight from 100 m up lasts over 4 minutes. Flying spinward you weigh about
   1.8 g, have to fly at 17 m/s and sink at nearly 3 m/s, so it lasts about half a minute. To land, fly
   antispinward and hold S for the last 2 m.
+- **Fly spinward** at 224 m for a challenge. One way is to turn right round at the top of the ladder before pushing off,
+  open the glider and leave the controls alone: it drops steeply, then levels out. Diving turns it antispinward instead.
+  The other is to launch as usual, and after the dive bank until the compass shows SPIN, then level out. At 56 m neither
+  works: you meet the floor or an end wall first.
 - **Fly it somewhere smaller.** The glider opens at any radius. At 1 g it flies well antispinward if the
   radius is about 40 m or more. Below about 80 m, though, flying spinward means more than 3 g and hitting the
   floor within seconds. At 10 m the wing is half as wide as the habitat, and you manage only short hops,
