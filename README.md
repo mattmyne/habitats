@@ -27,6 +27,11 @@ Walk on the floor, Push off and Let go on the ladder, Jet and Glider in the air.
 outside view (pinch to move it nearer or further), other balls and slow motion, and ☰ pauses. Phones show fewer readings and
 no inset view. On a computer with a touch screen, the controls follow whichever of touch and mouse you used last.
 
+The view moves slightly up and down as you walk, and you hear footsteps in time with it. Both follow your weight: in the Moon-weight
+habitat your steps are slow and quiet, and sprinting spinward they are quick and heavy. The view never tilts, and your aim is not
+affected. J turns the movement off. It starts off if your device is set to reduce motion. The wind gets louder with your
+speed through the air, so a fall from the axis starts in silence. N turns the sound off.
+
 The compass at the top shows which way you are facing: spinward (SPIN) in red, antispinward (ASP) in
 green, and the two ends of the axis, FORE in white and AFT in light blue. Red is a warning that moving
 spinward makes you heavier, and green that moving antispinward makes you lighter. Fore is the garden end, so
@@ -69,6 +74,9 @@ other readings.
   8 m/s, nearly all of it sideways, because the floor is moving and you are not. A sideways landing is soft,
   because your legs have little downward speed to stop, and you weigh very little until the floor's
   grip brings you up to its speed. The danger is what you might slide into.
+- **Land running.** Before you reach the floor, choose sprint (3) and hold W, facing the way you are going. At 10 m your legs can
+  match the floor, so you run on without sliding. At 56 m you land at about 17 m/s, which is faster than you can sprint, but running
+  more than halves the slide.
 - **Fly the glider.** Choose "56 m, 1 g" for a quick flight, or "224 m, for gliding" for more room to turn. Press L,
   push off with Space and press H. Hold W to dive until you are about halfway down, then let go. The mouse
   or W and S lower and raise the nose, and A and D bank it to turn. The direction matters: at 224 m, flying antispinward near the floor you weigh about 0.6 g, fly at
@@ -103,6 +111,12 @@ Everything is calculated in the frame that turns with the habitat. There is no g
   are estimates too.
 - **Weight** is the push needed to hold you at your distance from the axis. It uses your centre of
   mass, which is 0.95 m nearer the axis than your feet, so you weigh 0.905 g standing still.
+- **Steps** when running are short flights: you push off, and your weight at the time brings you back down, which is when you
+  hear the footstep. People push off less hard at low weight, in proportion to its square root
+  ([Polet and others, 2018](https://doi.org/10.1242/jeb.162024)), so their steps get slower but not higher. They also change
+  from walking to running at a lower speed ([Kram and others, 1997](https://pubmed.ncbi.nlm.nih.gov/9076966/)), so in the
+  Moon-weight habitat even the walking pace is a gentle bound. How hard people push off on Earth, and how they
+  run when heavier than on Earth, are estimates.
 - **Grip** is proportional to weight, which is why an antispinward sprint never quite reaches zero.
 
 The tests compare this with an independent numerical integration, straight-line motion seen from
@@ -122,6 +136,7 @@ outside, and the exact formula for where a dropped ball lands.
 - The light from the tubes fades more slowly in larger habitats, so that the floor stays equally bright.
 - Landings and collisions never injure you or knock you over. You only get a message.
 - You always jump at 3 m/s, whatever your weight.
+- Your steps only time the sound and the movement of the view. The physics slides you smoothly along.
 - You cannot collide with the ladder, only climb it. Furniture does not move.
 - The readings show what you would feel. A screen cannot reproduce weight, or the dizziness that
   turning your head at 9.5 rpm would cause.
@@ -136,6 +151,8 @@ outside, and the exact formula for where a dropped ball lands.
 | `src/compass.ts` | The compass at the top of the screen |
 | `src/airspeedGauge.ts` | The glider's airspeed gauge, with its stall marker |
 | `src/climbGauge.ts` | The glider's vertical speed gauge |
+| `src/stride.ts` | The timing of steps, and how far they move the view |
+| `src/sound.ts` | Wind and footsteps, made as they play |
 | `src/settingsPanel.ts` | The radius, length and spin controls |
 | `src/random.ts` | Repeatable random numbers for textures, sky and trees |
 | `src/view/` | Station model, textures, sky, glider, path lines and ball markers |

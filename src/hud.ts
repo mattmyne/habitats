@@ -2,7 +2,7 @@ import { AirspeedGauge } from './airspeedGauge';
 import { ClimbGauge, hardLanding } from './climbGauge';
 import { Compass } from './compass';
 import { axialDistance, earthGravity } from './physics/rotatingFrame';
-import { body, type Collision, type Touchdown } from './physics/player';
+import { body, caughtUp, type Collision, type Touchdown } from './physics/player';
 import { type BallLanding, type World } from './physics/world';
 
 const element = (id: string): HTMLElement => {
@@ -31,8 +31,6 @@ export const describeLanding = (landing: BallLanding): string | null => {
     : `Landed within 5 cm of ${reference}.`;
 };
 
-/** Sideways speed, in m/s, that leaves the player sliding after they land. */
-const slidingLanding = 5;
 /** An ordinary jump stays below this many metres, and is not worth a message. */
 const longFlight = 2;
 /** Collisions slower than this, in m/s, are ignored: it is faster than a walk but slower than a run. */
@@ -48,17 +46,21 @@ const bodyDirection = (bearing: number): string => {
 };
 
 /**
- * What to say about the player landing. Only the downward speed makes a landing hard, because the
- * legs must stop it at once. Grip takes off the sideways speed more gradually.
+ * What to say about the player landing: what they would feel. Only the downward speed makes a landing hard,
+ * because the legs must stop it at once. Speed over the floor is felt only as far as the legs do not match it.
+ * `gait` is what the legs are doing if they are moving, such as "running".
  */
-export const describeTouchdown = (touchdown: Touchdown): string | null => {
-  const { down, sideways, bearing, onGlider, fromHeight } = touchdown;
+export const describeTouchdown = (touchdown: Touchdown, gait: string): string | null => {
+  const { down, sideways, slide, running, bearing, onGlider, fromHeight } = touchdown;
   const hard = down > hardLanding;
   if (!hard && !onGlider && (fromHeight < longFlight)) return null;
-  const sliding = sideways > slidingLanding;
-  const kind = `${hard ? 'Hard' : 'Soft'} landing${sliding ? `, ${hard ? 'and' : 'but'} you are sliding` : ''}`;
-  const across = sideways < 0.05 ? '' : ` and ${sideways.toFixed(1)} m/s ${bodyDirection(bearing)}`;
-  return `${kind}: ${down.toFixed(1)} m/s downwards${across}.`;
+  let across = '';
+  if (running) {
+    if (slide > caughtUp) across = ` ${hard ? 'and' : 'but'} ${slide.toFixed(1)} m/s faster than your ${gait}`;
+  } else if (sideways >= 0.05) {
+    across = ` and ${sideways.toFixed(1)} m/s ${bodyDirection(bearing)}`;
+  }
+  return `${hard ? 'Hard' : 'Soft'} landing: ${down.toFixed(1)} m/s down${across}.`;
 };
 
 export const describeCollision = ({ what, speed }: Collision): string | null => {

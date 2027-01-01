@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { defaultSettings, makeLayout, type HabitatSettings } from './layout';
 import { ballTypes, predictFlight, type Ball } from './physics/ball';
-import { axialDistance } from './physics/rotatingFrame';
+import { axialDistance, earthGravity } from './physics/rotatingFrame';
 import { body, type PlayerInput } from './physics/player';
 import {
   add, addScaled, cross, dot, length, normalise, scale, sub, zero, type Vec3,
@@ -10,6 +10,8 @@ import { World } from './physics/world';
 import { Hud, describeCollision, describeLanding, describeTouchdown } from './hud';
 import { Input, wheelStep, type Aim } from './input';
 import { SettingsPanel } from './settingsPanel';
+import { Sound, surfaceAt } from './sound';
+import { Stride, type Walking } from './stride';
 import { nextPace, TouchControls } from './touchControls';
 import { isTouchDevice, usingTouch } from './touchMode';
 import { BallMarkers, type MarkedBall, type Rect } from './view/ballMarkers';
@@ -70,7 +72,9 @@ const fillScreen = async (): Promise<void> => {
     // Some browsers refuse either, and the simulator works without.
   }
 };
+const sound = new Sound();
 document.getElementById('enter')!.addEventListener('click', () => {
+  sound.start();
   if (usingTouch() && isTouchDevice() && !document.fullscreenElement) void fillScreen();
   void input.enter(usingTouch());
 });
@@ -190,9 +194,9 @@ turning.add(predictedLine.object);
 // --- Controls ---
 
 const paces = [
-  { name: 'Walk', speed: 1.5 },
-  { name: 'Run', speed: 5 },
-  { name: 'Sprint', speed: 10 },
+  { name: 'Walk', gait: 'walking', speed: 1.5 },
+  { name: 'Run', gait: 'running', speed: 5 },
+  { name: 'Sprint', gait: 'sprinting', speed: 10 },
 ];
 let pace = 0;
 let ballIndex = 0;
@@ -202,6 +206,12 @@ let aimingFor: Aim = 'none';
 let aimTime = 0;
 
 const throwSpeed = (): number => (aimingFor === 'drop' ? 0 : Math.min(18, 3 + aimTime * 9));
+
+/** The chosen pace, or the next one up while Shift is held. */
+const paceNow = (): (typeof paces)[number] => {
+  const faster = input.held.has('ShiftLeft') || input.held.has('ShiftRight');
+  return paces[Math.min(paces.length - 1, pace + (faster ? 1 : 0))];
+};
 
 const readControls = (dt: number): PlayerInput => {
   const { player } = world;
@@ -217,6 +227,14 @@ const readControls = (dt: number): PlayerInput => {
   if (input.take('KeyT')) slow = !slow;
   if (input.take('KeyM')) markersOn = !markersOn;
   if (input.take('KeyP')) tracksOn = !tracksOn;
+  if (input.take('KeyN')) {
+    sound.on = !sound.on;
+    hud.say(sound.on ? 'Sound on.' : 'Sound off.');
+  }
+  if (input.take('KeyJ')) {
+    headBobOn = !headBobOn;
+    hud.say(headBobOn ? 'Head bob on.' : 'Head bob off.');
+  }
   if (input.take('KeyC')) {
     world.balls.length = 0;
     startTrack(null);
@@ -246,11 +264,10 @@ const readControls = (dt: number): PlayerInput => {
     lastEye = null;
   }
 
-  const faster = input.held.has('ShiftLeft') || input.held.has('ShiftRight');
   return {
     forward: input.axis(['KeyW', 'ArrowUp'], ['KeyS', 'ArrowDown']) || input.stick.forward,
     strafe: input.axis(['KeyD', 'ArrowRight'], ['KeyA', 'ArrowLeft']) || input.stick.strafe,
-    speed: paces[Math.min(paces.length - 1, pace + (faster ? 1 : 0))].speed,
+    speed: paceNow().speed,
     jump: input.take('Space'),
     grab: input.take('KeyE'),
     jet: input.held.has('KeyF'),
@@ -269,6 +286,28 @@ const showPrediction = (): void => {
   predictedLine.setPoints(predictFlight(layout.habitat, layout.surroundings, type, hand.position, velocity));
 };
 
+// --- Walking ---
+
+const stride = new Stride();
+/** Off to begin with for anyone who has asked their device to show less movement. */
+let headBobOn = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** Null unless the player is on their feet and using them, rather than standing or sliding. */
+const walkingNow = ({ forward, strafe, speed }: PlayerInput): Walking | null => {
+  const { player } = world;
+  const wish = add(scale(player.forward, forward), scale(player.right, strafe));
+  if ((player.mode !== 'ground') || player.sliding || (length(wish) < 1e-6)) return null;
+  return {
+    speed: Math.min(speed, dot(player.velocity, normalise(wish))), weight: player.load.vertical / earthGravity,
+  };
+};
+
+const takeSteps = (controls: PlayerInput, dt: number): void => {
+  const walking = walkingNow(controls);
+  if (!stride.advance(walking, dt) || !walking) return;
+  sound.step(surfaceAt(layout.zones, world.player.position.z), walking.speed, walking.weight);
+};
+
 // --- Cameras ---
 
 /** Eases the eyes over sudden moves, such as stepping up or taking hold of the ladder. */
@@ -281,7 +320,7 @@ let lastCollision = -Infinity;
 
 const reportImpacts = (): void => {
   const { player } = world;
-  const landed = player.touchdown && describeTouchdown(player.touchdown);
+  const landed = player.touchdown && describeTouchdown(player.touchdown, paceNow().gait);
   if (landed && (world.time - lastCollision > collisionPriority)) hud.say(landed);
   const struck = player.collision && describeCollision(player.collision);
   if (struck) {
@@ -310,7 +349,7 @@ const placeCameras = (dt: number): void => {
 
   const look = player.look;
   const cameraUp = normalise(addScaled(player.up, look, -dot(player.up, look)));
-  insideCamera.position.copy(add(eye, eyeOffset));
+  insideCamera.position.copy(addScaled(add(eye, eyeOffset), player.up, headBobOn ? stride.lift : 0));
   insideCamera.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(
     new THREE.Vector3().copy(cross(look, cameraUp)), new THREE.Vector3().copy(cameraUp),
     new THREE.Vector3().copy(scale(look, -1)),
@@ -408,6 +447,7 @@ const frame = (realDt: number): void => {
   input.endFrame();
   if (dt > 0) {
     world.advance(dt, controls);
+    takeSteps(controls, dt);
     recordTrack();
     for (const landing of world.takeLandings()) {
       const text = describeLanding(landing);
@@ -416,6 +456,7 @@ const frame = (realDt: number): void => {
     placeCameras(dt);
     reportImpacts();
   }
+  sound.update(length(world.player.velocity), input.menuOpen);
   showBalls();
   showPrediction();
   turning.rotation.z = world.turned;
@@ -431,7 +472,10 @@ const frame = (realDt: number): void => {
     touchControls.update({
       mode: player.mode, gliding: player.gliding, nearLadder: player.nearLadder(), pace: paces[pace].name,
       height: layout.habitat.radius - player.radius - body.centreHeight,
-    }, { ball: ballTypes[ballIndex].name, outside: outsideIsMain, slow, markers: markersOn, path: tracksOn });
+    }, {
+      ball: ballTypes[ballIndex].name, outside: outsideIsMain, slow, markers: markersOn, path: tracksOn,
+      sound: sound.on, headBob: headBobOn,
+    });
   }
 
   const { main, inset } = layoutViews();

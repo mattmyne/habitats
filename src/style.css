@@ -192,6 +192,8 @@ kbd {
   display: none; grid-template-columns: 1fr 1fr; gap: 8px; padding: 10px; background: rgb(20 24 26 / 93%); border-radius: 8px;
 }
 #touch .list.shown { display: grid; }
+/* Phones held sideways. */
+@media (max-height: 400px) { #touch .list { grid-template-columns: repeat(3, 1fr); } }
 #touch .list button { min-width: 118px; height: 44px; border-radius: 6px; }
 #touch .list [aria-pressed="true"] { border-color: var(--amber); color: var(--amber); }
 

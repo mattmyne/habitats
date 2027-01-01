@@ -60,6 +60,10 @@ export interface Touchdown {
   /** Speeds relative to the floor just before landing, in m/s. */
   readonly down: number;
   readonly sideways: number;
+  /** The part of `sideways` that the legs could not match by running, in m/s. */
+  readonly slide: number;
+  /** Whether the legs were running the way the player was going. */
+  readonly running: boolean;
   /** Direction of the sideways speed: radians to the right of the way the player faces. */
   readonly bearing: number;
   /** Whether the glider was open. */
@@ -96,6 +100,8 @@ const pilotYaw = 2.4;
  * This is how much they do so, in radians for each m/s^2.
  */
 const swoopControl = 0.04;
+/** After a landing, feet slipping more slowly than this, in m/s, have caught up with the floor. */
+export const caughtUp = 1;
 
 export class Player {
   mode: PlayerMode = 'ground';
@@ -128,6 +134,8 @@ export class Player {
   private flightHeight = 0;
   /** Whether the player was against furniture in the last step, so that one collision counts once. */
   private againstFurniture = false;
+  /** Whether the feet are still slipping after a landing. */
+  sliding = false;
 
   constructor(private readonly spec: HabitatSpec, private readonly surroundings: Surroundings) {
     this.placeOnFloor(0, 0);
@@ -144,6 +152,7 @@ export class Player {
     this.gliderOpening = 0;
     this.flightHeight = 0;
     this.againstFurniture = false;
+    this.sliding = false;
     this.touchdown = null;
     this.collision = null;
     this.load = { vertical: supportAcceleration(this.spec.spinRate, this.radius, 0), spinward: 0 };
@@ -234,6 +243,25 @@ export class Player {
     else this.fly(input, dt);
   }
 
+  /** The velocity that the player is trying to run at, at the height of their centre of mass. */
+  private legVelocity(input: PlayerInput): Vec3 {
+    const wish = add(scale(this.forward, input.forward), scale(this.right, input.strafe));
+    const size = length(wish);
+    if (size < 1e-6) return zero;
+    const target = scale(wish, input.speed / Math.max(1, size));
+    const spinward = spinwardAt(this.angle);
+    const r = this.radius;
+    return add(scale(spinward, (dot(target, spinward) * r) / (r + body.centreHeight)), vec(0, 0, target.z));
+  }
+
+  /** How much of this velocity over the floor the legs can match, running at any speed up to their target. */
+  private matchedByLegs(velocity: Vec3, legs: Vec3): Vec3 {
+    const most = length(legs);
+    if (most < 1e-6) return zero;
+    const way = scale(legs, 1 / most);
+    return scale(way, Math.min(most, Math.max(0, dot(velocity, way))));
+  }
+
   private walk(input: PlayerInput, dt: number): void {
     const { spec } = this;
     const r = this.radius;
@@ -244,11 +272,10 @@ export class Player {
     const load = supportAcceleration(spec.spinRate, r, along);
     this.load = { vertical: load, spinward: 0 };
 
-    const wish = add(scale(this.forward, input.forward), scale(this.right, input.strafe));
-    const wishLength = length(wish);
-    const target = wishLength > 1e-6 ? scale(wish, input.speed / Math.max(1, wishLength)) : zero;
+    const target = this.legVelocity(input);
+    if (this.sliding) this.sliding = length(sub(this.velocity, this.matchedByLegs(this.velocity, target))) > caughtUp;
     const feetRadius = r + body.centreHeight;
-    const changeAlong = (dot(target, spinward) * r) / feetRadius - along;
+    const changeAlong = dot(target, spinward) - along;
     const changeAxial = target.z - axial;
     const change = Math.hypot(changeAlong, changeAxial);
     // The feet can push sideways only as hard as grip allows, and grip falls with weight.
@@ -350,18 +377,23 @@ export class Player {
       spec, this.surroundings.furniture, angle, this.position.z, r + body.centreHeight, body.stepHeight,
     );
     if ((r + body.centreHeight >= support) && (falling > 0)) {
-      let sliding = addScaled(this.velocity, outward, -falling);
-      const slip = length(sliding);
-      const bearing = Math.atan2(dot(sliding, this.right), dot(sliding, this.forward));
-      // Grip during the impact takes off some of the sideways speed.
-      if (slip > 1e-9) sliding = scale(sliding, Math.max(0, 1 - (body.footFriction * falling) / slip));
+      const across = addScaled(this.velocity, outward, -falling);
+      const bearing = Math.atan2(dot(across, this.right), dot(across, this.forward));
+      // A glider pilot's controls steer the wing, so their legs are still.
+      const matched = this.matchedByLegs(across, this.gliding ? zero : this.legVelocity(input));
+      const slipping = sub(across, matched);
+      const slide = length(slipping);
+      // Grip during the impact takes off some of the speed that the legs do not match.
+      const left = slide > 1e-9 ? Math.max(0, 1 - (body.footFriction * falling) / slide) : 0;
       this.touchdown = {
-        down: falling, sideways: slip, bearing, onGlider: this.gliding, fromHeight: this.flightHeight,
+        down: falling, sideways: length(across), slide, running: length(matched) > 0, bearing,
+        onGlider: this.gliding, fromHeight: this.flightHeight,
       };
+      this.sliding = slide * left > caughtUp;
       this.flightHeight = 0;
       this.foldGlider();
       this.position = pointAt(support - body.centreHeight, angle, this.position.z);
-      this.velocity = sliding;
+      this.velocity = addScaled(matched, slipping, left);
       this.setUp(scale(outward, -1));
       this.mode = 'ground';
     }

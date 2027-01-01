@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { add, addScaled, length, rotateZ, scale, sub, vec, zero, type Vec3 } from '../src/physics/vec3';
 import {
   axialDistance, dropDeflection, earthGravity, fictitiousAcceleration, frameVelocity, freeFlight,
-  makeHabitat, pointAt, supportAcceleration,
+  makeHabitat, pointAt, spinwardAt, supportAcceleration, type HabitatSpec,
 } from '../src/physics/rotatingFrame';
 import { ballTypes, earthFlight, fixedContacts, moveBall, resolveContact, type Ball } from '../src/physics/ball';
-import { body, idleInput, Player } from '../src/physics/player';
+import { body, idleInput, Player, type PlayerInput } from '../src/physics/player';
 import { emptySurroundings, ladderBars, type Surroundings } from '../src/physics/surroundings';
 import { World } from '../src/physics/world';
 import { describeCollision, describeTouchdown } from '../src/hud';
@@ -236,16 +236,77 @@ describe('falling from the axis', () => {
   });
 });
 
-describe('landing and collision messages', () => {
-  const landing = { down: 1.4, sideways: 1, bearing: 0, onGlider: false, fromHeight: 8 };
+describe('running on landing', () => {
+  /** Lands from near the axis, facing the way they are going, with the legs doing this. */
+  const land = (habitat: HabitatSpec, legs: Partial<PlayerInput>): Player => {
+    const player = new Player(habitat, emptySurroundings);
+    player.mode = 'air';
+    player.position = zero;
+    player.velocity = vec(1.5, 0, 0);
+    const input = { ...idleInput, ...legs };
+    while (player.mode === 'air') {
+      player.forward = scale(spinwardAt(player.angle), -1);
+      player.step(input, dt);
+    }
+    return player;
+  };
+  const medium = makeHabitat(56, 24);
+  const sprint = { forward: 1, speed: 10 };
 
-  it('judge a landing by its downward speed, and mention sliding separately', () => {
-    expect(describeTouchdown({ ...landing, sideways: 8.5 }))
-      .toBe('Soft landing, but you are sliding: 1.4 m/s downwards and 8.5 m/s forwards.');
-    expect(describeTouchdown({ ...landing, down: 2.5, sideways: 4.1, onGlider: true }))
-      .toBe('Soft landing: 2.5 m/s downwards and 4.1 m/s forwards.');
-    expect(describeTouchdown({ ...landing, down: 6 }))
-      .toBe('Hard landing: 6.0 m/s downwards and 1.0 m/s forwards.');
+  it('carries on without a slide if the legs can match the floor', () => {
+    const player = land(small, sprint);
+    const { sideways, slide, running } = player.touchdown!;
+    expect([slide, running, player.sliding]).toEqual([expect.closeTo(0, 6), true, false]);
+    expect(length(player.velocity)).toBeCloseTo(sideways, 6);
+    expect(land(small, {}).sliding).toBe(true);
+    expect(length(land(small, {}).velocity)).toBeLessThan(sideways - 1);
+  });
+
+  it('leaves only the speed beyond a sprint, and stops sliding when the legs catch up', () => {
+    const player = land(medium, sprint);
+    const { sideways, slide } = player.touchdown!;
+    expect(sideways).toBeGreaterThan(14);
+    expect(sideways - slide).toBeCloseTo((10 * 55.05) / 56, 1);
+    expect(player.sliding).toBe(true);
+    let time = 0;
+    for (; player.sliding && (time < 10); time += dt) player.step({ ...idleInput, ...sprint }, dt);
+    expect(time).toBeLessThan(1.5);
+    expect(length(player.velocity)).toBeGreaterThan(9);
+  });
+
+  it('does not help to run the wrong way, or on a glider', () => {
+    const backwards = land(medium, { forward: -1, speed: 10 }).touchdown!;
+    expect([backwards.running, backwards.slide]).toEqual([false, backwards.sideways]);
+    const pilot = new Player(medium, emptySurroundings);
+    pilot.mode = 'air';
+    pilot.position = pointAt(50, 0, 0);
+    pilot.velocity = vec(1, -10, 0);
+    pilot.forward = vec(0, -1, 0);
+    pilot.step({ ...idleInput, glider: true }, dt);
+    for (let i = 0; (i < 240 * 60) && (pilot.mode === 'air'); i++) pilot.step({ ...idleInput, ...sprint }, dt);
+    expect([pilot.mode, pilot.touchdown!.onGlider, pilot.touchdown!.running]).toEqual(['ground', true, false]);
+  });
+});
+
+describe('landing and collision messages', () => {
+  const landing = { down: 1.4, sideways: 1, slide: 1, running: false, bearing: 0, onGlider: false, fromHeight: 8 };
+
+  it('judge a landing by its downward speed, and give the whole speed if the legs are still', () => {
+    expect(describeTouchdown({ ...landing, sideways: 8.5, slide: 8.5 }, 'running'))
+      .toBe('Soft landing: 1.4 m/s down and 8.5 m/s forwards.');
+    expect(describeTouchdown({ ...landing, down: 2.5, sideways: 4.1, slide: 4.1, onGlider: true }, 'running'))
+      .toBe('Soft landing: 2.5 m/s down and 4.1 m/s forwards.');
+    expect(describeTouchdown({ ...landing, down: 6 }, 'running'))
+      .toBe('Hard landing: 6.0 m/s down and 1.0 m/s forwards.');
+  });
+
+  it('give only the speed that moving legs do not match', () => {
+    const running = { ...landing, running: true };
+    expect(describeTouchdown({ ...running, sideways: 8.5, slide: 0 }, 'sprinting')).toBe('Soft landing: 1.4 m/s down.');
+    expect(describeTouchdown({ ...running, sideways: 8.5, slide: 3.9 }, 'running'))
+      .toBe('Soft landing: 1.4 m/s down but 3.9 m/s faster than your running.');
+    expect(describeTouchdown({ ...running, down: 12.1, sideways: 25, slide: 15 }, 'sprinting'))
+      .toBe('Hard landing: 12.1 m/s down and 15.0 m/s faster than your sprinting.');
   });
 
   it('give the direction relative to the way the player faces', () => {
@@ -257,14 +318,14 @@ describe('landing and collision messages', () => {
       player.velocity = vec(1, -8, 0);
       player.forward = facing;
       while (player.mode === 'air') player.step(idleInput, dt);
-      return describeTouchdown({ ...player.touchdown!, fromHeight: 8 })!;
+      return describeTouchdown({ ...player.touchdown!, fromHeight: 8 }, 'running')!;
     };
     // At angle 0, spinward is +y and up is -x, so facing along +z puts spinward on the left.
     expect(land(vec(0, -1, 0))).toMatch(/ forwards\.$/);
     expect(land(vec(0, 1, 0))).toMatch(/ backwards\.$/);
     expect(land(vec(0, 0, 1))).toMatch(/ to your right\.$/);
     expect(land(vec(0, 0, -1))).toMatch(/ to your left\.$/);
-    expect(describeTouchdown({ ...landing, sideways: 0 })).toBe('Soft landing: 1.4 m/s downwards.');
+    expect(describeTouchdown({ ...landing, sideways: 0, slide: 0 }, 'running')).toBe('Soft landing: 1.4 m/s down.');
   });
 
   it('say nothing about a jump while sprinting', () => {
@@ -274,7 +335,7 @@ describe('landing and collision messages', () => {
     player.step({ ...sprint, jump: true }, dt);
     for (let i = 0; (i < 2400) && (player.mode === 'air'); i++) player.step(sprint, dt);
     expect(player.touchdown!.sideways).toBeGreaterThan(5.5);
-    expect(describeTouchdown(player.touchdown!)).toBeNull();
+    expect(describeTouchdown(player.touchdown!, 'sprinting')).toBeNull();
   });
 
   it('warn when a slide ends in a crate, but not when walking into one', () => {

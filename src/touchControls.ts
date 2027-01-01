@@ -68,6 +68,8 @@ export interface TouchOptions {
   readonly slow: boolean;
   readonly markers: boolean;
   readonly path: boolean;
+  readonly sound: boolean;
+  readonly headBob: boolean;
 }
 
 const options: { code: string; label: (shown: TouchOptions) => string; on?: (shown: TouchOptions) => boolean }[] = [
@@ -79,9 +81,11 @@ const options: { code: string; label: (shown: TouchOptions) => string; on?: (sho
   { code: 'KeyT', label: () => 'Slow motion', on: ({ slow }) => slow },
   { code: 'KeyM', label: () => 'Ball markers', on: ({ markers }) => markers },
   { code: 'KeyP', label: () => 'Ball path', on: ({ path }) => path },
+  { code: 'KeyN', label: () => 'Sound', on: ({ sound }) => sound },
+  { code: 'KeyJ', label: () => 'Head bob', on: ({ headBob }) => headBob },
 ];
 /** These leave the list open, because people may want to press them more than once. */
-const keepsListOpen = ['KeyB', 'KeyT', 'KeyM', 'KeyP'];
+const keepsListOpen = ['KeyB', 'KeyT', 'KeyM', 'KeyP', 'KeyN', 'KeyJ'];
 
 interface Finger {
   readonly does: 'stick' | 'look';
