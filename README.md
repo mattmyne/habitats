@@ -144,5 +144,5 @@ outside, and the exact formula for where a dropped ball lands.
 
 ## Licence
 
-The code is public to read, but no licence to reuse it is given yet. three.js, which it is built with, is under the
-MIT licence.
+You may use, change and share this code, including commercially, as long as you keep the copyright notice. It is
+under the [MIT licence](LICENSE), and so is three.js, which it is built with.
