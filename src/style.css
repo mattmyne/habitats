@@ -134,6 +134,12 @@ h1 { margin: 0 0 8px; font-size: 28px; line-height: 1.15; }
   background: var(--amber); color: #1b1608; cursor: pointer;
 }
 #enter:hover { background: #ffc862; }
+#enter:disabled { opacity: 0.6; cursor: default; }
+#enter[hidden] { display: none; }
+#notice { color: var(--amber); }
+#notice:empty { display: none; }
+.card .about { margin: 14px 0 0; font-size: 13px; color: var(--quiet); }
+.about a { color: inherit; }
 button:focus-visible, input:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
 table { align-self: start; border-collapse: collapse; width: 100%; font-size: 14px; }
 td { padding: 3px 0; vertical-align: top; }

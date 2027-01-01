@@ -5,6 +5,8 @@ to floor, 24 m long, turning at 9.46 rpm to give 1 g at the floor. The opening s
 the radius, from 10 to 250 m, the length, from 24 to 300 m, and the spin. The extra length is lawn with
 trees, beyond the garden and the store.
 
+**Try it at https://mattmyne.github.io/habitats/**. You need a computer with a keyboard and mouse.
+
 ## Running it
 
 ```
@@ -14,6 +16,8 @@ npm run dev
 
 Then open http://localhost:5173. `npm test` runs the physics tests and `npm run build` makes a
 version for a web server in `dist`.
+
+Each push to `main` runs the tests and, if they pass, publishes the page (`.github/workflows/publish.yml`).
 
 The controls are listed on the opening screen; press Esc to see them again.
 
@@ -131,5 +135,12 @@ outside, and the exact formula for where a dropped ball lands.
 | `src/settingsPanel.ts` | The radius, length and spin controls |
 | `src/random.ts` | Repeatable random numbers for textures, sky and trees |
 | `src/view/` | Station model, textures, sky, wings, glider, path lines and ball markers |
+| `src/start.ts` | Checks that the browser can run the simulator, then loads it |
 | `src/main.ts` | Cameras, controls and the main loop |
 | `tests/` | Physics tests |
+| `public/` | The picture shown when the page is shared |
+
+## Licence
+
+The code is public to read, but no licence to reuse it is given yet. three.js, which it is built with, is under the
+MIT licence.
