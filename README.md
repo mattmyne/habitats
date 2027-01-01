@@ -29,7 +29,8 @@ no inset view. On a computer with a touch screen, the controls follow whichever 
 
 The view moves slightly up and down as you walk, and you hear footsteps in time with it. Both follow your weight: in the Moon-weight
 habitat your steps are slow and quiet, and sprinting spinward they are quick and heavy. The view never tilts, and your aim is not
-affected. J turns the movement off. It starts off if your device is set to reduce motion. The wind gets louder with your
+affected. Landings and collisions make a thump, louder the harder they are, and your feet scrape while they slide.
+Hard ones also shake the view briefly. J turns the bob and the shake off. They start off if your device is set to reduce motion. The wind gets louder with your
 speed through the air, so a fall from the axis starts in silence. N turns the sound off.
 
 The compass at the top shows which way you are facing: spinward (SPIN) in red, antispinward (ASP) in
@@ -152,7 +153,8 @@ outside, and the exact formula for where a dropped ball lands.
 | `src/airspeedGauge.ts` | The glider's airspeed gauge, with its stall marker |
 | `src/climbGauge.ts` | The glider's vertical speed gauge |
 | `src/stride.ts` | The timing of steps, and how far they move the view |
-| `src/sound.ts` | Wind and footsteps, made as they play |
+| `src/shake.ts` | The shake of the view after a hard knock |
+| `src/sound.ts` | Wind, footsteps, landings and collisions, made as they play |
 | `src/settingsPanel.ts` | The radius, length and spin controls |
 | `src/random.ts` | Repeatable random numbers for textures, sky and trees |
 | `src/view/` | Station model, textures, sky, glider, path lines and ball markers |

@@ -75,6 +75,14 @@ export class Stride {
     return footDown;
   }
 
+  /** The player has landed from a jump or fall. That is a step too, so the next comes a whole step later. */
+  land(walking: Walking): void {
+    if (walking.speed <= slowest) return;
+    const next: Phase = nextGait(walking, false)
+      ? this.stance(walking, pushOffSpeed(walking)) : { kind: 'walk', through: 0 };
+    this.change(next, walking.speed);
+  }
+
   private step(moving: Walking | null, dt: number): boolean {
     this.settling *= Math.exp(-dt * 9);
     let footDown = false;
@@ -90,7 +98,7 @@ export class Stride {
     if (phase.kind === 'walk') {
       phase.through += walkingRate(moving.speed) * dt;
       if (phase.through < 1) return false;
-      if (nextGait(moving, false)) this.change(this.land(moving, pushOffSpeed(moving)), moving.speed);
+      if (nextGait(moving, false)) this.change(this.stance(moving, pushOffSpeed(moving)), moving.speed);
       else phase.through -= 1;
       return true;
     }
@@ -103,12 +111,12 @@ export class Stride {
     phase.height += (phase.upward - fall / 2) * dt;
     phase.upward -= fall;
     if ((phase.height > 0) || (phase.upward > 0)) return false;
-    if (nextGait(moving, true)) this.phase = this.land(moving, -phase.upward);
+    if (nextGait(moving, true)) this.phase = this.stance(moving, -phase.upward);
     else this.change({ kind: 'walk', through: 0 }, moving.speed);
     return true;
   }
 
-  private land(moving: Walking, downward: number): Phase {
+  private stance(moving: Walking, downward: number): Phase {
     return { kind: 'stance', time: 0, length: contactTime(moving), downward, pushOff: pushOffSpeed(moving) };
   }
 

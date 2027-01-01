@@ -134,8 +134,8 @@ export class Player {
   private flightHeight = 0;
   /** Whether the player was against furniture in the last step, so that one collision counts once. */
   private againstFurniture = false;
-  /** Whether the feet are still slipping after a landing. */
-  sliding = false;
+  /** How fast the feet are slipping after a landing, in m/s. 0 once the legs have caught up. */
+  slip = 0;
 
   constructor(private readonly spec: HabitatSpec, private readonly surroundings: Surroundings) {
     this.placeOnFloor(0, 0);
@@ -152,12 +152,13 @@ export class Player {
     this.gliderOpening = 0;
     this.flightHeight = 0;
     this.againstFurniture = false;
-    this.sliding = false;
+    this.slip = 0;
     this.touchdown = null;
     this.collision = null;
     this.load = { vertical: supportAcceleration(this.spec.spinRate, this.radius, 0), spinward: 0 };
   }
 
+  get sliding(): boolean { return this.slip > 0; }
   get radius(): number { return axialDistance(this.position); }
   get angle(): number { return angleOf(this.position); }
   get right(): Vec3 { return cross(this.forward, this.up); }
@@ -273,7 +274,7 @@ export class Player {
     this.load = { vertical: load, spinward: 0 };
 
     const target = this.legVelocity(input);
-    if (this.sliding) this.sliding = length(sub(this.velocity, this.matchedByLegs(this.velocity, target))) > caughtUp;
+    if (this.sliding) this.setSlip(length(sub(this.velocity, this.matchedByLegs(this.velocity, target))));
     const feetRadius = r + body.centreHeight;
     const changeAlong = dot(target, spinward) - along;
     const changeAxial = target.z - axial;
@@ -389,7 +390,7 @@ export class Player {
         down: falling, sideways: length(across), slide, running: length(matched) > 0, bearing,
         onGlider: this.gliding, fromHeight: this.flightHeight,
       };
-      this.sliding = slide * left > caughtUp;
+      this.setSlip(slide * left);
       this.flightHeight = 0;
       this.foldGlider();
       this.position = pointAt(support - body.centreHeight, angle, this.position.z);
@@ -533,6 +534,8 @@ export class Player {
       axial: this.position.z - ladder.z,
     };
   }
+
+  private setSlip(speed: number): void { this.slip = speed > caughtUp ? speed : 0; }
 
   private noteCollision(what: Collision['what'], speed: number): void {
     if (!this.collision || (speed > this.collision.speed)) this.collision = { what, speed };

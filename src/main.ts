@@ -7,10 +7,12 @@ import {
   add, addScaled, cross, dot, length, normalise, scale, sub, zero, type Vec3,
 } from './physics/vec3';
 import { World } from './physics/world';
-import { Hud, describeCollision, describeLanding, describeTouchdown } from './hud';
+import { hardLanding } from './climbGauge';
+import { Hud, describeCollision, describeLanding, describeTouchdown, hardCollision } from './hud';
 import { Input, wheelStep, type Aim } from './input';
 import { SettingsPanel } from './settingsPanel';
-import { Sound, surfaceAt } from './sound';
+import { Shake, shakeSize } from './shake';
+import { materialOf, Sound, surfaceAt, type Surface } from './sound';
 import { Stride, type Walking } from './stride';
 import { nextPace, TouchControls } from './touchControls';
 import { isTouchDevice, usingTouch } from './touchMode';
@@ -289,7 +291,11 @@ const showPrediction = (): void => {
 // --- Walking ---
 
 const stride = new Stride();
-/** Off to begin with for anyone who has asked their device to show less movement. */
+const shake = new Shake();
+/**
+ * Whether steps and hard knocks move the view. Off to begin with for anyone who has asked their device to
+ * show less movement.
+ */
 let headBobOn = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** Null unless the player is on their feet and using them, rather than standing or sliding. */
@@ -302,10 +308,13 @@ const walkingNow = ({ forward, strafe, speed }: PlayerInput): Walking | null => 
   };
 };
 
+const floorHere = (): Surface => surfaceAt(layout.zones, world.player.position.z);
+
 const takeSteps = (controls: PlayerInput, dt: number): void => {
   const walking = walkingNow(controls);
+  if (walking && world.player.touchdown) stride.land(walking);
   if (!stride.advance(walking, dt) || !walking) return;
-  sound.step(surfaceAt(layout.zones, world.player.position.z), walking.speed, walking.weight);
+  sound.step(floorHere(), walking.speed, walking.weight);
 };
 
 // --- Cameras ---
@@ -320,6 +329,14 @@ let lastCollision = -Infinity;
 
 const reportImpacts = (): void => {
   const { player } = world;
+  if (player.touchdown) {
+    sound.knock(floorHere(), player.touchdown.down);
+    shake.start(shakeSize(player.touchdown.down, hardLanding));
+  }
+  if (player.collision) {
+    sound.knock(materialOf(player.collision.what), player.collision.speed);
+    shake.start(shakeSize(player.collision.speed, hardCollision));
+  }
   const landed = player.touchdown && describeTouchdown(player.touchdown, paceNow().gait);
   if (landed && (world.time - lastCollision > collisionPriority)) hud.say(landed);
   const struck = player.collision && describeCollision(player.collision);
@@ -349,7 +366,10 @@ const placeCameras = (dt: number): void => {
 
   const look = player.look;
   const cameraUp = normalise(addScaled(player.up, look, -dot(player.up, look)));
-  insideCamera.position.copy(addScaled(add(eye, eyeOffset), player.up, headBobOn ? stride.lift : 0));
+  shake.advance(dt);
+  const moved = headBobOn
+    ? add(scale(player.up, stride.lift + shake.up), scale(player.right, shake.right)) : zero;
+  insideCamera.position.copy(add(add(eye, eyeOffset), moved));
   insideCamera.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(
     new THREE.Vector3().copy(cross(look, cameraUp)), new THREE.Vector3().copy(cameraUp),
     new THREE.Vector3().copy(scale(look, -1)),
@@ -456,7 +476,11 @@ const frame = (realDt: number): void => {
     placeCameras(dt);
     reportImpacts();
   }
-  sound.update(length(world.player.velocity), input.menuOpen);
+  const { velocity, slip, load } = world.player;
+  sound.update({
+    airspeed: length(velocity), surface: floorHere(), slip: world.player.mode === 'ground' ? slip : 0,
+    weight: load.vertical / earthGravity,
+  }, input.menuOpen);
   showBalls();
   showPrediction();
   turning.rotation.z = world.turned;

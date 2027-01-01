@@ -34,7 +34,7 @@ export const describeLanding = (landing: BallLanding): string | null => {
 /** An ordinary jump stays below this many metres, and is not worth a message. */
 const longFlight = 2;
 /** Collisions slower than this, in m/s, are ignored: it is faster than a walk but slower than a run. */
-const hardCollision = 3;
+export const hardCollision = 3;
 
 /** The nearest of the four directions to a bearing in radians to the right of straight ahead. */
 const bodyDirection = (bearing: number): string => {

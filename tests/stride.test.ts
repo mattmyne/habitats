@@ -62,6 +62,18 @@ describe('stride', () => {
     expect(going(moon).rate).toBeLessThan(going(walk).rate);
   });
 
+  it('counts a landing as a step, so that the next one is not heard straight after it', () => {
+    for (const walking of [walk, run, sprint, { speed: 1.5, weight: 0.165 }]) {
+      const stride = new Stride();
+      for (let i = 0; i < 200; i++) stride.advance(walking, dt);
+      for (let i = 0; i < 40; i++) stride.advance(null, dt);
+      stride.land(walking);
+      let time = 0;
+      while (!stride.advance(walking, 0.001)) time += 0.001;
+      expect(time * going(walking).rate).toBeCloseTo(1, 1);
+    }
+  });
+
   it('moves the view a few centimetres at any speed and weight', () => {
     expect(going(walk).travel).toBeCloseTo(0.03, 3);
     for (const speed of [0.5, 1.5, 3, 5, 10]) for (const weight of [0, 0.03, 0.165, 1, 2, 3.7]) {
